@@ -1,0 +1,20 @@
+{
+  "name": "MFA",
+  "version": "1.0.0",
+  "description": "",
+  "type": "module",
+  "main": "index.js",
+  "scripts": {
+    "test": "rstest run",
+    "test:watch": "rstest --watch"
+  },
+  "devDependencies": {
+    "@rstest/core": "^0.12.5",
+    "@sepveneto/eslint-config": "^0.10.1",
+    "eslint": "^10.16.0"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "packageManager": "pnpm@10.34.9"
+}
