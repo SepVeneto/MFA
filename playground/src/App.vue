@@ -236,6 +236,7 @@
 
 <script setup lang="ts">
 import { nextTick, ref } from 'vue'
+import { requestAuth } from '../../packages/components/flow'
 
 type Step = 'credentials' | 'totp' | 'success'
 
@@ -247,6 +248,9 @@ const errorMessage = ref('')
 const isLoading = ref(false)
 const showPassword = ref(false)
 const mfaInput = ref<HTMLElement | null>(null)
+
+function request2fa() {
+}
 
 function wait(duration: number) {
   return new Promise(resolve => window.setTimeout(resolve, duration))
@@ -264,11 +268,14 @@ async function handleLogin() {
   if (!name.value || !password.value)
     return
 
-  errorMessage.value = ''
-  isLoading.value = true
-  await wait(550)
-  isLoading.value = false
-  step.value = 'totp'
+  // errorMessage.value = ''
+  // isLoading.value = true
+  // await wait(550)
+  // isLoading.value = false
+  // step.value = 'totp'
+
+  await requestAuth()
+  console.log('??')
 }
 
 function handleCodeComplete(event: Event) {
