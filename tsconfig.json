@@ -1,0 +1,12 @@
+{
+  "compilerOptions": {
+    "target": "ES2022",
+    "useDefineForClassFields": true,
+    "experimentalDecorators": false
+  },
+  "include": [
+    "packages/**/*.ts",
+    "packages/**/*.vue",
+    "playground/**/*.vue"
+  ]
+}

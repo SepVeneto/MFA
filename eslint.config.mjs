@@ -1,3 +1,5 @@
 import eslint from '@sepveneto/eslint-config'
 
-export default eslint()
+export default eslint({
+  vue: true,
+})
