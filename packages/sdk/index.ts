@@ -9,6 +9,8 @@ import {
 } from '../core'
 import { enroll, verify } from '../default-ui'
 
+export { MfaError } from '../core'
+
 export type {
   ActivationResult,
   EnrollmentInfo,
@@ -16,7 +18,7 @@ export type {
   MfaFlowResult,
 } from '../core'
 
-interface MfaOptions {
+export interface MfaOptions {
   adapter: MFAAdapter
   locale?: string
   onError?: (error: MfaError) => void

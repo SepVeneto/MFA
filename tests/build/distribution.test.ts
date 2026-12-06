@@ -15,8 +15,8 @@ test('TC-048 requires no additional framework or peer dependencies', () => {
 
   expect(pkg.peerDependencies ?? {}).not.toHaveProperty('lit')
   expect(pkg.peerDependencies ?? {}).not.toHaveProperty('qrcode')
-  expect(pkg.dependencies).toHaveProperty('lit')
-  expect(pkg.dependencies).toHaveProperty('qrcode')
+  expect(pkg.dependencies ?? {}).not.toHaveProperty('lit')
+  expect(pkg.dependencies ?? {}).not.toHaveProperty('qrcode')
   expect(pkg.files).toContain('dist')
 })
 
