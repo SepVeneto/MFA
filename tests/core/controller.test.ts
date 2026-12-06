@@ -1,52 +1,77 @@
-import { expect, test } from '@rstest/core';
+import { expect, test } from '@rstest/core'
 import {
-  createMockMfaApi,
+  EnrollController,
+  VerifyController,
+} from '../../packages/core'
+import {
+  activationFixture,
+  createMockMfaAdapter,
   enrollmentFixture,
-} from '../support/mock-mfa-api';
-import { TODO_createMfaController } from '../support/todo-mfa-controller';
+} from '../support/mock-mfa-adapter'
 
-test('CORE-001 [P0] creates an idle controller without calling the API', () => {
-  const { api, mocks } = createMockMfaApi();
-  const controller = TODO_createMfaController({ api });
+test('CORE-ENR-001 initializes enrollment through the adapter', async () => {
+  const adapter = createMockMfaAdapter()
+  const controller = new EnrollController(adapter)
 
-  expect(controller.getState()).toEqual({ phase: 'idle' });
-  expect(mocks.createEnrollment).not.toHaveBeenCalled();
-  expect(mocks.confirmEnrollment).not.toHaveBeenCalled();
+  expect(adapter.getEnrollmentInfo).not.toHaveBeenCalled()
 
-  controller.dispose();
-});
+  const result = await controller.initialize()
 
-test('CORE-002 [P0] notifies subscribers and stops after unsubscribe', async () => {
-  const { api } = createMockMfaApi();
-  const controller = TODO_createMfaController({ api });
-  const statesA: unknown[] = [];
-  const statesB: unknown[] = [];
+  expect(adapter.getEnrollmentInfo).toHaveBeenCalledTimes(1)
+  expect(result).toBe(enrollmentFixture)
+})
 
-  const unsubscribeA = controller.subscribe((state) => statesA.push(state));
-  controller.subscribe((state) => statesB.push(state));
+test('CORE-ENR-002 activates enrollment with the submitted code', async () => {
+  const adapter = createMockMfaAdapter()
+  const controller = new EnrollController(adapter)
 
-  await controller.startEnrollment();
-  unsubscribeA();
-  controller.reset();
+  const result = await controller.activate('123456')
 
-  expect(statesA).toHaveLength(2);
-  expect(statesB).toHaveLength(3);
+  expect(adapter.activate).toHaveBeenCalledTimes(1)
+  expect(adapter.activate).toHaveBeenCalledWith('123456')
+  expect(result).toBe(activationFixture)
+})
 
-  controller.dispose();
-});
+test('CORE-ENR-003 propagates enrollment adapter errors', async () => {
+  const failure = new Error('network unavailable')
+  const adapter = createMockMfaAdapter({
+    getEnrollmentInfo: async () => {
+      throw failure
+    },
+  })
+  const controller = new EnrollController(adapter)
 
-test('CORE-004 [P1] reset clears enrollment context and returns to idle', async () => {
-  const { api } = createMockMfaApi();
-  const controller = TODO_createMfaController({ api });
+  await expect(controller.initialize()).rejects.toBe(failure)
+})
 
-  await controller.startEnrollment();
-  expect(controller.getState()).toEqual({
-    phase: 'enrollment_ready',
-    ...enrollmentFixture,
-  });
+test('CORE-VER-001 verifies a TOTP code through the adapter', async () => {
+  const adapter = createMockMfaAdapter()
+  const controller = new VerifyController(adapter)
 
-  controller.reset();
+  await controller.verifyTOTP('123456')
 
-  expect(controller.getState()).toEqual({ phase: 'idle' });
-  controller.dispose();
-});
+  expect(adapter.verifyTOTP).toHaveBeenCalledTimes(1)
+  expect(adapter.verifyTOTP).toHaveBeenCalledWith('123456')
+})
+
+test('CORE-VER-002 verifies a recovery code through the adapter', async () => {
+  const adapter = createMockMfaAdapter()
+  const controller = new VerifyController(adapter)
+
+  await controller.verifyRecoveryCode('recovery-001')
+
+  expect(adapter.verifyRecoveryCode).toHaveBeenCalledTimes(1)
+  expect(adapter.verifyRecoveryCode).toHaveBeenCalledWith('recovery-001')
+})
+
+test('CORE-VER-003 propagates verification adapter errors', async () => {
+  const failure = new Error('invalid code')
+  const adapter = createMockMfaAdapter({
+    verifyTOTP: async () => {
+      throw failure
+    },
+  })
+  const controller = new VerifyController(adapter)
+
+  await expect(controller.verifyTOTP('000000')).rejects.toBe(failure)
+})

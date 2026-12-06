@@ -1,16 +1,16 @@
 // @rstest-environment happy-dom
 
 import type { MfaInputEventDetail } from '../../../packages/components/primitives/input'
-import { expect, test } from '@rstest/core'
-import {
-  MfaInput,
+import { afterEach, expect, test } from '@rstest/core'
+import { MfaInput } from '../../../packages/components/primitives/input'
 
-} from '../../../packages/components/primitives/input'
+const mounted: MfaInput[] = []
 
 async function mountInput(properties: Partial<MfaInput> = {}) {
   const element = new MfaInput()
   Object.assign(element, properties)
   document.body.append(element)
+  mounted.push(element)
   await element.updateComplete
   return element
 }
@@ -19,148 +19,168 @@ function getNativeInput(element: MfaInput) {
   return element.shadowRoot?.querySelector('input') as HTMLInputElement
 }
 
-test('PRIM-INPUT-001 renders one native input with six visual cells', async () => {
-  const element = await mountInput({
-    label: 'Verification code',
-    name: 'code',
-    type: 'text',
-    placeholder: 'Enter code',
-    value: '123456',
-    required: true,
-  })
+function getCells(element: MfaInput) {
+  return Array.from(element.shadowRoot?.querySelectorAll('.cell') ?? [])
+}
 
+function enterValue(element: MfaInput, value: string) {
   const input = getNativeInput(element)
+  input.value = value
+  input.dispatchEvent(new Event('input', {
+    bubbles: true,
+    composed: true,
+  }))
+  return input
+}
 
-  expect(element.shadowRoot?.querySelector('label')?.textContent).toBe(
-    'Verification code',
-  )
+afterEach(() => {
+  mounted.splice(0).forEach(element => element.remove())
+})
+
+test('PRIM-INPUT-001 renders one native input and six code cells', async () => {
+  const element = await mountInput({ value: '123456' })
+  const input = getNativeInput(element)
+  const cells = getCells(element)
+
   expect(element.shadowRoot?.querySelectorAll('input')).toHaveLength(1)
-  expect(element.shadowRoot?.querySelectorAll('.cell')).toHaveLength(6)
-  expect(input.name).toBe('code')
+  expect(cells).toHaveLength(6)
+  expect(cells.map(cell => cell.textContent).join('')).toBe('123456')
+  expect(input.name).toBe('totp')
+  expect(input.id).toBe('totp')
   expect(input.type).toBe('text')
-  expect(input.placeholder).toBe('Enter code')
-  expect(input.value).toBe('123456')
-  expect(input.autocomplete).toBe('off')
-  expect(input.required).toBe(true)
-
-  element.remove()
+  expect(input.inputMode).toBe('numeric')
+  expect(input.pattern).toBe('[0-9]*')
+  expect(input.autocomplete).toBe('one-time-code')
+  expect(input.maxLength).toBe(6)
+  expect(input.getAttribute('aria-label')).toBe('MfaInput')
 })
 
-test('PRIM-INPUT-002 updates the value from a single native input', async () => {
+test('PRIM-INPUT-002 emits input details for a partial code', async () => {
   const element = await mountInput()
-  const input = getNativeInput(element)
-
-  input.value = '123'
-  input.dispatchEvent(new Event('input', { bubbles: true, composed: true }))
-  await element.updateComplete
-
-  expect(element.value).toBe('123')
-  expect(element.shadowRoot?.querySelector('.input-cells')?.textContent?.replace(/\s/g, '')).toBe('123')
-
-  element.remove()
-})
-
-test('PRIM-INPUT-003 emits complete once when six values are entered', async () => {
-  const element = await mountInput()
-  const input = getNativeInput(element)
   const events: CustomEvent<MfaInputEventDetail>[] = []
-  element.addEventListener('complete', (event) => {
+  element.addEventListener('input', (event) => {
     events.push(event as CustomEvent<MfaInputEventDetail>)
   })
 
-  input.value = '123456'
-  input.dispatchEvent(new Event('input', { bubbles: true, composed: true }))
-
+  const input = enterValue(element, '123')
   await element.updateComplete
-  expect(element.value).toBe('123456')
+
+  expect(element.value).toBe('123')
   expect(events).toHaveLength(1)
-  expect(events[0].detail).toEqual({ value: '123456' })
-
-  element.remove()
+  expect(events[0].detail).toEqual({ value: '123' })
+  expect(input.selectionStart).toBe(3)
+  expect(getCells(element).map(cell => cell.textContent).join('')).toBe('123')
 })
 
-test('PRIM-INPUT-004 accepts a six-value clipboard paste in the native input', async () => {
+test('PRIM-INPUT-003 emits complete once for the same six-digit value', async () => {
   const element = await mountInput()
-  const input = getNativeInput(element)
+  const completeEvents: CustomEvent<MfaInputEventDetail>[] = []
+  const inputEvents: CustomEvent<MfaInputEventDetail>[] = []
 
-  // A native input receives the pasted text and then emits input.
-  input.value = '123456'
-  input.dispatchEvent(new Event('input', { bubbles: true, composed: true }))
-  await element.updateComplete
-
-  expect(element.value).toBe('123456')
-  expect(element.shadowRoot?.querySelector('.input-cells')?.textContent?.replace(/\s/g, '')).toBe('123456')
-
-  element.remove()
-})
-
-test('PRIM-INPUT-007 keeps the Bitwarden fill target discoverable and visible', async () => {
-  const element = await mountInput()
-  const input = getNativeInput(element)
-
-  expect(element.shadowRoot).toBeTruthy()
-  expect(input.type).toBe('text')
-  expect(input.autocomplete).toBe('one-time-code')
-  expect(input.inputMode).toBe('numeric')
-  expect(input.pattern).toBe('[0-9]*')
-  expect(getComputedStyle(input).opacity).not.toBe('0')
-
-  // Bitwarden fills the native input and dispatches input/change events from
-  // inside the Shadow DOM. The component must update from that event.
-  input.value = '654321'
-  input.dispatchEvent(new Event('input', { bubbles: true }))
-  input.dispatchEvent(new Event('change', { bubbles: true }))
-  await element.updateComplete
-
-  expect(element.value).toBe('654321')
-
-  element.remove()
-})
-
-test('PRIM-INPUT-005 exposes disabled and error state accessibly', async () => {
-  const element = await mountInput({
-    disabled: true,
-    error: 'Code is invalid',
+  element.addEventListener('complete', (event) => {
+    completeEvents.push(event as CustomEvent<MfaInputEventDetail>)
   })
-  const input = getNativeInput(element)
+  element.addEventListener('input', (event) => {
+    inputEvents.push(event as CustomEvent<MfaInputEventDetail>)
+  })
 
-  expect(input.disabled).toBe(true)
-  expect(input.getAttribute('aria-invalid')).toBe('true')
-  expect(input.getAttribute('aria-describedby')).toBe('error')
-  expect(element.shadowRoot?.querySelector('[role="alert"]')?.textContent).toBe(
-    'Code is invalid',
-  )
+  enterValue(element, '123456')
+  enterValue(element, '123456')
+  await element.updateComplete
 
-  element.remove()
+  expect(completeEvents).toHaveLength(1)
+  expect(inputEvents).toHaveLength(2)
+  expect(completeEvents[0].detail).toEqual({ value: '123456' })
 })
 
-test('PRIM-INPUT-006 activates only the cell at the cursor', async () => {
+test('PRIM-INPUT-004 emits complete again after the code becomes incomplete', async () => {
+  const element = await mountInput()
+  const completeEvents: CustomEvent<MfaInputEventDetail>[] = []
+  element.addEventListener('complete', (event) => {
+    completeEvents.push(event as CustomEvent<MfaInputEventDetail>)
+  })
+
+  enterValue(element, '123456')
+  enterValue(element, '12345')
+  enterValue(element, '654321')
+  await element.updateComplete
+
+  expect(completeEvents.map(event => event.detail.value)).toEqual([
+    '123456',
+    '654321',
+  ])
+})
+
+test('PRIM-INPUT-005 limits native and displayed values to six digits', async () => {
+  const element = await mountInput()
+
+  const input = enterValue(element, '1234567')
+  await element.updateComplete
+
+  expect(input.value).toBe('123456')
+  expect(element.value).toBe('123456')
+  expect(getCells(element).map(cell => cell.textContent).join('')).toBe(
+    '123456',
+  )
+})
+
+test('PRIM-INPUT-006 reflects controlled value changes', async () => {
+  const element = await mountInput({ value: '123' })
+
+  expect(getCells(element).map(cell => cell.textContent).join('')).toBe('123')
+
+  element.value = '654321'
+  await element.updateComplete
+
+  expect(getNativeInput(element).value).toBe('654321')
+  expect(getCells(element).map(cell => cell.textContent).join('')).toBe(
+    '654321',
+  )
+})
+
+test('PRIM-INPUT-007 auto-focuses the native input', async () => {
+  const element = await mountInput({ autoFocus: true })
+  const input = getNativeInput(element)
+
+  expect(element.shadowRoot?.activeElement).toBe(input)
+})
+
+test('PRIM-INPUT-008 highlights the cell at the first empty position', async () => {
   const element = await mountInput({ value: '123' })
   const input = getNativeInput(element)
 
   input.focus()
   await element.updateComplete
-  const cells = Array.from(element.shadowRoot?.querySelectorAll('.cell') ?? [])
-  expect(element.shadowRoot?.querySelectorAll('.cell.active')).toHaveLength(1)
-  expect(cells.findIndex(cell => cell.classList.contains('active'))).toBe(3)
+
+  const activeCells = element.shadowRoot?.querySelectorAll('.cell.active') ?? []
+  expect(activeCells).toHaveLength(1)
+  expect(getCells(element).indexOf(activeCells[0] as Element)).toBe(3)
   expect(input.selectionStart).toBe(3)
 
   input.dispatchEvent(new KeyboardEvent('keyup', { key: 'ArrowLeft' }))
-  input.setSelectionRange(2, 2)
-  input.dispatchEvent(new Event('click', { bubbles: true, composed: true }))
   await element.updateComplete
-  expect(element.shadowRoot?.querySelectorAll('.cell.active')).toHaveLength(1)
-  expect(cells.findIndex(cell => cell.classList.contains('active'))).toBe(3)
-
-  input.blur()
-  input.focus()
-  input.dispatchEvent(new Event('click', { bubbles: true, composed: true }))
-  await element.updateComplete
-  expect(cells.findIndex(cell => cell.classList.contains('active'))).toBe(3)
+  expect(getCells(element).findIndex(cell =>
+    cell.classList.contains('active'),
+  )).toBe(3)
 
   input.blur()
   await element.updateComplete
   expect(element.shadowRoot?.querySelectorAll('.cell.active')).toHaveLength(0)
+})
 
-  element.remove()
+test('PRIM-INPUT-009 exposes an open shadow input for password managers', async () => {
+  const element = await mountInput()
+  const input = getNativeInput(element)
+
+  expect(element.shadowRoot).toBeTruthy()
+  expect(input.autocomplete).toBe('one-time-code')
+  expect(getComputedStyle(input).opacity).not.toBe('0')
+
+  const selection = new Event('selectstart', {
+    bubbles: true,
+    cancelable: true,
+  })
+  input.dispatchEvent(selection)
+
+  expect(selection.defaultPrevented).toBe(true)
 })

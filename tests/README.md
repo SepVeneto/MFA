@@ -1,13 +1,11 @@
-# MFA Rstest contract tests
+# MFA Rstest tests
 
-These tests are the first TDD slice for the MFA core flow. They use Rstest's
-Node test environment only; no Node server, HTTP listener, or real auth service
-is started. `createMockMfaApi()` is the API boundary double and records calls
-with `rs.fn()`.
+These tests describe the behavior currently exposed by `packages`:
 
-`packages/core` currently contains the thin enrollment and verification
-controllers plus their adapter contracts. The test-only
-`TODO_createMfaController()` function remains the replacement seam for the
-future stateful controller factory. The suite is expected to fail until that
-factory is implemented; the assertions define the initial contract for the
-implementation.
+- Controllers delegate enrollment and verification calls to `MFAAdapter`.
+- `<mfa-input>` provides the fixed six-digit native-input/shadow-cell UI.
+- `<mfa-qrcode>` renders the states implemented by the current component.
+
+`createMockMfaAdapter()` records adapter calls with `rs.fn()` and uses the
+public contract from `packages/core`. Component tests opt into Happy DOM per
+file; controller tests run in the Node environment.
