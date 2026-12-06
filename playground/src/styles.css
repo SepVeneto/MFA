@@ -410,3 +410,21 @@ mfa-input {
     padding: 2rem 1.25rem 1.75rem;
   }
 }
+
+.sdk-error-toast {
+  position: fixed;
+  top: 24px;
+  left: 50%;
+  z-index: 10000;
+  max-width: min(520px, calc(100vw - 40px));
+  margin: 0;
+  padding: 12px 16px;
+  border: 1px solid #fecaca;
+  border-radius: 10px;
+  background: #fef2f2;
+  color: #b91c1c;
+  box-shadow: 0 10px 30px rgb(0 0 0 / 14%);
+  font-size: 14px;
+  line-height: 1.5;
+  transform: translateX(-50%);
+}

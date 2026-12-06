@@ -1,23 +1,39 @@
-import type { EnrollController, VerifyController } from '../core'
+import type {
+  EnrollController,
+  MfaFlowResult,
+  VerifyController,
+} from '../core'
 import type { MfaEnroll } from './enroll'
 import type { MfaVerify } from './verify'
 import './verify'
 import './enroll'
 
-export async function verify(controller: VerifyController) {
+export async function verify(
+  controller: VerifyController,
+): Promise<MfaFlowResult> {
   const dialog = document.createElement('mfa-verify') as MfaVerify
   document.body.appendChild(dialog)
 
-  await dialog.open(controller)
-
-  document.body.removeChild(dialog)
+  try {
+    return await dialog.open(controller)
+  }
+  finally {
+    dialog.remove()
+    controller.dispose()
+  }
 }
 
-export async function enroll(controller: EnrollController) {
+export async function enroll(
+  controller: EnrollController,
+): Promise<MfaFlowResult> {
   const dialog = document.createElement('mfa-enroll') as MfaEnroll
   document.body.appendChild(dialog)
 
-  await dialog.open(controller)
-
-  document.body.removeChild(dialog)
+  try {
+    return await dialog.open(controller)
+  }
+  finally {
+    dialog.remove()
+    controller.dispose()
+  }
 }

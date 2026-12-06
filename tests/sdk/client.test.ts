@@ -1,8 +1,9 @@
 // @rstest-environment happy-dom
 
 import type { MFAAdapter } from '../../packages/core'
-import type { ControllerLike, MfaClient } from '../support/mfa-client'
+import type { MfaClient } from '../support/mfa-client'
 import { afterEach, expect, test } from '@rstest/core'
+import { VerifyController } from '../../packages/core'
 import { createMFA } from '../../packages/sdk'
 import {
 
@@ -16,7 +17,7 @@ import {
 import {
   cleanupFlowDom,
   enterVerifyCode,
-  openVerifyFlow,
+  startVerifyFlow,
 } from '../support/ui'
 
 afterEach(() => {
@@ -28,8 +29,8 @@ test('TC-001 creates a complete client without starting a flow', () => {
   const client = createTestClient(adapter)
 
   expect(client).toMatchObject({
-    open: expect.any(Function),
-    createController: expect.any(Function),
+    enroll: expect.any(Function),
+    verify: expect.any(Function),
   })
   expect(adapter.getEnrollmentInfo).not.toHaveBeenCalled()
   expect(adapter.activate).not.toHaveBeenCalled()
@@ -50,28 +51,10 @@ test('TC-003 reports an unsupported Adapter operation', async () => {
       throw new Error('not configured')
     },
   } as unknown as MFAAdapter
-  const client = createClientWithPartialAdapter(adapter)
-  const createController = (
-    client as unknown as {
-      createController?: (options: {
-        mode: 'enrollment'
-      }) => ControllerLike
-    }
-  ).createController
-
-  expect(createController).toBeTypeOf('function')
 
   let error: unknown
   try {
-    if (createController) {
-      await createController.call(client, {
-        mode: 'enrollment',
-      }).verifyTOTP?.('123456')
-    }
-    else {
-      const { VerifyController } = await import('../../packages/core')
-      await new VerifyController(adapter).verifyTOTP('123456')
-    }
+    await new VerifyController(adapter).verifyTOTP('123456')
   }
   catch (caught) {
     error = caught
@@ -86,11 +69,11 @@ test('TC-004 keeps MFAClient instances and Adapters isolated', async () => {
   const clientA = createTestClient(adapterA)
   const clientB = createTestClient(adapterB)
 
-  const flowA = await openVerifyFlow(clientA)
+  const flowA = await startVerifyFlow(clientA)
   await enterVerifyCode(flowA.dialog, '111111')
   await flowA.result
 
-  const flowB = await openVerifyFlow(clientB)
+  const flowB = await startVerifyFlow(clientB)
   await enterVerifyCode(flowB.dialog, '222222')
   await flowB.result
 
@@ -100,14 +83,14 @@ test('TC-004 keeps MFAClient instances and Adapters isolated', async () => {
   expect(adapterB.verifyTOTP).not.toHaveBeenCalledWith('111111')
 })
 
-test('TC-005 follows the documented duplicate-open policy', async () => {
+test('TC-005 follows the documented duplicate-flow policy', async () => {
   const client = createTestClient(createMockMfaAdapter())
-  const open = (client as Partial<MfaClient>).open
+  const enroll = (client as Partial<MfaClient>).enroll
 
-  expect(open).toBeTypeOf('function')
-  if (typeof open === 'function') {
-    const first = settle(open.call(client, { mode: 'enrollment' }))
-    const second = settle(open.call(client, { mode: 'enrollment' }))
+  expect(enroll).toBeTypeOf('function')
+  if (typeof enroll === 'function') {
+    const first = settle(enroll.call(client))
+    const second = settle(enroll.call(client))
 
     await Promise.resolve()
     expect(document.querySelectorAll('mfa-enroll')).toHaveLength(1)
@@ -116,7 +99,3 @@ test('TC-005 follows the documented duplicate-open policy', async () => {
   }
   expect(document.querySelectorAll('.totp-overlay')).toHaveLength(0)
 })
-
-function createClientWithPartialAdapter(adapter: MFAAdapter) {
-  return createTestClient(adapter)
-}

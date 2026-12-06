@@ -7,7 +7,7 @@ import {
   cleanupFlowDom,
   enterVerifyCode,
   findButton,
-  openVerifyFlow,
+  startVerifyFlow,
 } from '../support/ui'
 
 afterEach(() => {
@@ -16,7 +16,7 @@ afterEach(() => {
 
 test('TC-034 creates and removes a Dialog after successful verification', async () => {
   const client = createTestClient(createMockMfaAdapter())
-  const { dialog, result } = await openVerifyFlow(client)
+  const { dialog, result } = await startVerifyFlow(client)
 
   expect(document.body.contains(dialog)).toBe(true)
   expect(dialog.shadowRoot?.querySelector('.totp-overlay')).toBeTruthy()
@@ -29,7 +29,7 @@ test('TC-034 creates and removes a Dialog after successful verification', async 
 
 test('TC-035 closes the Dialog with Escape', async () => {
   const client = createTestClient(createMockMfaAdapter())
-  const { dialog } = await openVerifyFlow(client)
+  const { dialog } = await startVerifyFlow(client)
 
   window.dispatchEvent(new KeyboardEvent('keydown', {
     key: 'Escape',
@@ -42,7 +42,7 @@ test('TC-035 closes the Dialog with Escape', async () => {
 
 test('TC-036 closes the Dialog from the overlay without treating content clicks as overlay clicks', async () => {
   const client = createTestClient(createMockMfaAdapter())
-  const { dialog } = await openVerifyFlow(client)
+  const { dialog } = await startVerifyFlow(client)
   const overlay = dialog.shadowRoot?.querySelector('.totp-overlay')
 
   overlay?.dispatchEvent(new MouseEvent('click', { bubbles: true }))
@@ -53,7 +53,7 @@ test('TC-036 closes the Dialog from the overlay without treating content clicks 
 
 test('TC-037 settles only once when close is triggered repeatedly', async () => {
   const client = createTestClient(createMockMfaAdapter())
-  const { dialog, result } = await openVerifyFlow(client)
+  const { dialog, result } = await startVerifyFlow(client)
   const cancel = findButton(dialog, '返回登录')
 
   cancel?.click()
@@ -69,7 +69,7 @@ test('TC-038 handles closing while a verification request is pending', async () 
   const client = createTestClient(createMockMfaAdapter({
     verifyTOTP: () => verification.promise,
   }))
-  const { dialog, result } = await openVerifyFlow(client)
+  const { dialog, result } = await startVerifyFlow(client)
 
   await enterVerifyCode(dialog, '123456')
   findButton(dialog, '返回登录')?.click()

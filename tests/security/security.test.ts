@@ -2,6 +2,7 @@
 
 import { afterEach, expect, rs, test } from '@rstest/core'
 import { MfaInput } from '../../packages/components/primitives/input'
+import { EnrollController } from '../../packages/core'
 import { createTestClient, settle } from '../support/mfa-client'
 import {
   activationFixture,
@@ -11,9 +12,9 @@ import {
   cleanupFlowDom,
   enterEnrollmentCode,
   findButton,
-  openEnrollmentFlow,
-  openFlow,
-  openVerifyFlow,
+  startEnrollmentFlow,
+  startFlow,
+  startVerifyFlow,
 } from '../support/ui'
 
 afterEach(() => {
@@ -32,7 +33,7 @@ test('TC-043 does not persist sensitive values or log them', async () => {
   const client = createTestClient(createMockMfaAdapter())
   const originalUrl = location.href
 
-  const enrollment = await openEnrollmentFlow(client)
+  const enrollment = await startEnrollmentFlow(client)
   await enterEnrollmentCode(enrollment.dialog, '123456')
   findButton(enrollment.dialog, '验证并绑定')?.click()
   await rs.waitFor(() =>
@@ -41,7 +42,7 @@ test('TC-043 does not persist sensitive values or log them', async () => {
   findButton(enrollment.dialog, '我已安全保存')?.click()
   await enrollment.result
 
-  const verification = await openVerifyFlow(client)
+  const verification = await startVerifyFlow(client)
   await verification.dialog.shadowRoot
     ?.querySelector('mfa-input')
     ?.dispatchEvent(new CustomEvent('complete', {
@@ -57,22 +58,10 @@ test('TC-043 does not persist sensitive values or log them', async () => {
 })
 
 test('TC-044 disposes recovery-code state after enrollment', () => {
-  const client = createTestClient(createMockMfaAdapter())
-  const createController = (
-    client as unknown as {
-      createController?: (options: {
-        mode: 'enrollment'
-      }) => { dispose?: () => void }
-    }
-  ).createController
+  const controller = new EnrollController(createMockMfaAdapter())
 
-  expect(createController).toBeTypeOf('function')
-  if (createController) {
-    const controller = createController.call(client, {
-      mode: 'enrollment',
-    })
-    expect(controller.dispose).toBeTypeOf('function')
-  }
+  expect(controller.dispose).toBeTypeOf('function')
+  controller.dispose()
 })
 
 test('TC-045 rejects non-numeric and markup input without executing HTML', async () => {
@@ -99,7 +88,7 @@ test('TC-046 renders server errors as text without executing HTML', async () => 
       throw new Error('<img src=x onerror=alert(1)>')
     },
   }))
-  const { dialog, result } = await openFlow(client, 'enrollment')
+  const { dialog, result } = await startFlow(client, 'enrollment')
   await result
 
   expect(dialog.shadowRoot?.textContent).toContain('<img src=x onerror=alert(1)>')
@@ -112,7 +101,7 @@ test('TC-047 disables duplicate enrollment confirmation submissions', async () =
     activate: () => activation.promise,
   })
   const client = createTestClient(adapter)
-  const { dialog, result } = await openEnrollmentFlow(client)
+  const { dialog, result } = await startEnrollmentFlow(client)
 
   await enterEnrollmentCode(dialog, '123456')
   const submit = findButton(dialog, '验证并绑定')

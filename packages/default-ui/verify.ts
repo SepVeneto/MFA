@@ -1,4 +1,4 @@
-import type { VerifyController } from '../core'
+import type { MfaError, MfaFlowResult, VerifyController } from '../core'
 import { css, html, LitElement } from 'lit'
 import { customElement, state } from 'lit/decorators.js'
 
@@ -99,14 +99,18 @@ export class MfaVerify extends LitElement {
     }
 
     .error {
+      display: block;
+      width: 100%;
+      box-sizing: border-box;
       color: var(--totp-error);
+      padding: 10px 12px;
+      border: 1px solid #fecaca;
+      border-radius: 8px;
+      background: #fef2f2;
       font-size: 12px;
+      font-weight: 600;
       margin-top: 10px;
       min-height: 18px;
-    }
-
-    .error:empty {
-      display: none;
     }
 
     .recovery {
@@ -219,16 +223,34 @@ export class MfaVerify extends LitElement {
   @state()
   public accessor showRecovery = true
 
-  private verifyPromise: Promise<void>
-  private verifyResolve: () => void
-  private verifyReject: () => void
+  private verifyPromise: Promise<MfaFlowResult>
+  private verifyResolve: (result: MfaFlowResult) => void
+  private settled = false
 
   constructor() {
     super()
-    const { promise, resolve, reject } = Promise.withResolvers<void>()
+    const { promise, resolve } = Promise.withResolvers<MfaFlowResult>()
     this.verifyPromise = promise
     this.verifyResolve = resolve
-    this.verifyReject = reject
+  }
+
+  connectedCallback() {
+    super.connectedCallback()
+  }
+
+  disconnectedCallback() {
+    super.disconnectedCallback()
+    this.handleCancel()
+  }
+
+  private settle(result: MfaFlowResult) {
+    if (this.settled) {
+      return
+    }
+
+    this.settled = true
+    this.verifyResolve(result)
+    this.remove()
   }
 
   @state()
@@ -239,29 +261,55 @@ export class MfaVerify extends LitElement {
     return this.verifyPromise
   }
 
-  private async handleVerify(evt: CustomEvent) {
-    this.loading = true
-    try {
-      await this.controller.verifyTOTP(evt.detail.value)
-      this.verifyResolve()
-    }
-    finally {
-      this.loading = false
-    }
+  private handleInput(evt: CustomEvent<{ value: string }>) {
+    this.code = evt.detail.value
+  }
+
+  private handleVerify(
+    evt: MouseEvent | CustomEvent<{ value?: string }>,
+  ) {
+    const value = evt instanceof CustomEvent
+      ? evt.detail?.value ?? this.code
+      : this.code
+    return this.runVerification(() => this.controller.verifyTOTP(value))
   }
 
   private handleCancel() {
-    this.verifyReject()
+    this.settle({ status: 'cancelled' })
   }
 
-  private async handleRecovery(evt: CustomEvent) {
+  private handleRecovery(evt: CustomEvent<{ value: string }>) {
+    return this.runVerification(() =>
+      this.controller.verifyRecoveryCode(evt.detail.value),
+    )
+  }
+
+  private async runVerification(operation: () => Promise<unknown>) {
+    if (this.loading || this.settled) {
+      return
+    }
+
     this.loading = true
+    this.error = ''
+
     try {
-      await this.controller.verifyRecoveryCode(evt.detail.value)
-      this.verifyResolve()
+      await operation()
+      if (!this.settled) {
+        this.loading = false
+        this.settle({ status: 'success' })
+      }
+    }
+    catch (error) {
+      if (!this.settled) {
+        this.loading = false
+        this.error = (error as MfaError).message
+        await this.updateComplete
+      }
     }
     finally {
-      this.loading = false
+      if (!this.settled) {
+        this.loading = false
+      }
     }
   }
 
@@ -304,12 +352,22 @@ export class MfaVerify extends LitElement {
 
             <mfa-input
               auto-focus
+              @input=${this.handleInput}
               @complete=${this.handleVerify}
-            />
+            ></mfa-input>
 
-            <div id="totp-error" class="error" role="alert">
-              ${this.error}
-            </div>
+            ${this.error
+              ? html`
+                <div
+                  id="totp-error"
+                  class="error"
+                  role="alert"
+                  aria-live="assertive"
+                >
+                  ${this.error}
+                </div>
+              `
+              : ''}
           </section>
 
           ${this.showRecovery

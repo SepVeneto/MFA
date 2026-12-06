@@ -16,8 +16,8 @@ import {
   cleanupFlowDom,
   enterEnrollmentCode,
   findButton,
-  openEnrollmentFlow,
-  openFlow,
+  startEnrollmentFlow,
+  startFlow,
 } from '../support/ui'
 
 const mountedQrCodes: MfaQrcode[] = []
@@ -30,7 +30,7 @@ afterEach(() => {
 
 test('TC-014 displays enrollment information after initialization', async () => {
   const client = createTestClient(createMockMfaAdapter())
-  const { dialog } = await openEnrollmentFlow(client)
+  const { dialog } = await startEnrollmentFlow(client)
   const qrcode = dialog.shadowRoot?.querySelector(
     'mfa-qrcode',
   ) as MfaQrcode
@@ -67,7 +67,7 @@ test('TC-016 handles enrollment initialization failure in the Dialog', async () 
     },
   })
   const client = createTestClient(adapter)
-  const { dialog, result } = await openFlow(client, 'enrollment')
+  const { dialog, result } = await startFlow(client, 'enrollment')
   const outcome = await result
 
   expect(outcome.status).toBe('rejected')
@@ -78,7 +78,7 @@ test('TC-016 handles enrollment initialization failure in the Dialog', async () 
 
 test('TC-017 validates enrollment code length, characters and paste', async () => {
   const client = createTestClient(createMockMfaAdapter())
-  const { dialog } = await openEnrollmentFlow(client)
+  const { dialog } = await startEnrollmentFlow(client)
   const input = dialog.shadowRoot?.querySelector(
     'mfa-input',
   ) as HTMLElement & {
@@ -115,7 +115,7 @@ test('TC-017 validates enrollment code length, characters and paste', async () =
 test('TC-018 activates successfully and displays recovery codes', async () => {
   const adapter = createMockMfaAdapter()
   const client = createTestClient(adapter)
-  const { dialog, result } = await openEnrollmentFlow(client)
+  const { dialog, result } = await startEnrollmentFlow(client)
 
   await enterEnrollmentCode(dialog, '123456')
   findButton(dialog, '验证并绑定')?.click()
@@ -148,7 +148,7 @@ test('TC-019 keeps enrollment usable after activation failure', async () => {
     },
   })
   const client = createTestClient(adapter)
-  const { dialog } = await openEnrollmentFlow(client)
+  const { dialog } = await startEnrollmentFlow(client)
 
   expect(dialog.shadowRoot?.querySelector('[role="alert"]')).toBeTruthy()
   expect(dialog.shadowRoot?.querySelector('mfa-qrcode')).toBeTruthy()
@@ -163,7 +163,7 @@ test('TC-020 displays, copies and saves recovery codes without persistence', asy
   })
   const storage = rs.spyOn(Storage.prototype, 'setItem')
   const client = createTestClient(createMockMfaAdapter())
-  const { dialog, result } = await openEnrollmentFlow(client)
+  const { dialog, result } = await startEnrollmentFlow(client)
 
   await enterEnrollmentCode(dialog, '123456')
   findButton(dialog, '验证并绑定')?.click()
@@ -185,7 +185,7 @@ test('TC-020 displays, copies and saves recovery codes without persistence', asy
 
 test('TC-021 completes only after the recovery-code save confirmation', async () => {
   const client = createTestClient(createMockMfaAdapter())
-  const { dialog, result } = await openEnrollmentFlow(client)
+  const { dialog, result } = await startEnrollmentFlow(client)
 
   await enterEnrollmentCode(dialog, '123456')
   findButton(dialog, '验证并绑定')?.click()
@@ -204,7 +204,7 @@ test('TC-021 completes only after the recovery-code save confirmation', async ()
 test('TC-022 closes enrollment without activating or unbinding', async () => {
   const adapter = createMockMfaAdapter()
   const client = createTestClient(adapter)
-  const { dialog, result } = await openEnrollmentFlow(client)
+  const { dialog, result } = await startEnrollmentFlow(client)
 
   findButton(dialog, '取消')?.click()
   await Promise.resolve()

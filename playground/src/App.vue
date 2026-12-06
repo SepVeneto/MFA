@@ -1,5 +1,13 @@
 <template>
   <main class="page-shell">
+    <p
+      v-if="sdkError"
+      class="sdk-error-toast"
+      role="alert"
+    >
+      {{ sdkError }}
+    </p>
+
     <div
       class="ambient ambient-left"
       aria-hidden="true"
@@ -236,6 +244,7 @@
 
 <script setup lang="ts">
 import { nextTick, ref } from 'vue'
+import type { MfaError } from '../../packages/core'
 import { enroll, verify } from '../../packages/default-ui'
 import { createMFA } from '../../packages/sdk'
 import { confirm2fa, init2fa, verify2fa, verifyRecoveryCode } from './apis'
@@ -247,6 +256,7 @@ const password = ref('')
 const totpCode = ref('')
 const step = ref<Step>('credentials')
 const errorMessage = ref('')
+const sdkError = ref('')
 const isLoading = ref(false)
 const showPassword = ref(false)
 const mfaInput = ref<HTMLElement | null>(null)
@@ -273,8 +283,14 @@ const mfa = createMFA({
     },
     verifyTOTP: async (code) => {
       const res = await verify2fa(code)
+      if (res.code !== 0) {
+        throw res
+      }
       return res.data
     },
+  },
+  onError: (error) => {
+    sdkError.value = error.message
   },
 })
 
@@ -303,7 +319,17 @@ async function handleLogin() {
   // isLoading.value = false
   // step.value = 'totp'
 
-  await mfa.enroll()
+  sdkError.value = ''
+
+  try {
+    const result = await mfa.verify()
+    if (result.status === 'success') {
+      step.value = 'success'
+    }
+  }
+  catch (error) {
+    sdkError.value = (error as MfaError).message
+  }
   // await enroll()
   // await verify()
   console.log('??')
@@ -349,6 +375,7 @@ function resetFlow() {
   password.value = ''
   totpCode.value = ''
   errorMessage.value = ''
+  sdkError.value = ''
   step.value = 'credentials'
 }
 </script>

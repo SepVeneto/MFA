@@ -25,11 +25,11 @@ export function confirm2fa(code: string) {
 export function verify2fa(code: string) {
   console.log('验证', code)
   return Promise.resolve({
-    code: 0,
-    msg: '',
-    data: {
-      token: 'login token',
-    },
+    code: 422,
+    msg: '请求过于频繁',
+    // data: {
+    //   token: 'login token',
+    // },
   })
 }
 

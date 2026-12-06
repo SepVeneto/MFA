@@ -1,21 +1,23 @@
 import type { LitElement } from 'lit'
 import type { MfaEnroll } from '../../packages/default-ui/enroll'
 import type { MfaVerify } from '../../packages/default-ui/verify'
-import type { MfaClient, MfaFlowMode } from './mfa-client'
+import type { MfaClient, MfaFlowType } from './mfa-client'
 import { rs } from '@rstest/core'
-import { openClientFlow, settle } from './mfa-client'
+import { runClientFlow, settle } from './mfa-client'
 
 type FlowDialog = (MfaEnroll | MfaVerify) & LitElement
 
-function flowSelector(mode: MfaFlowMode) {
-  return mode === 'enrollment' ? 'mfa-enroll' : 'mfa-verify'
+function flowSelector(flowType: MfaFlowType) {
+  return flowType === 'enrollment' ? 'mfa-enroll' : 'mfa-verify'
 }
 
-export async function waitForFlowDialog(mode: MfaFlowMode) {
+export async function waitForFlowDialog(flowType: MfaFlowType) {
   const element = await rs.waitFor(() => {
-    const dialog = document.querySelector(flowSelector(mode)) as FlowDialog | null
+    const dialog = document.querySelector(
+      flowSelector(flowType),
+    ) as FlowDialog | null
     if (!dialog) {
-      throw new Error(`${mode} Dialog is not mounted`)
+      throw new Error(`${flowType} Dialog is not mounted`)
     }
     return dialog
   })
@@ -24,15 +26,15 @@ export async function waitForFlowDialog(mode: MfaFlowMode) {
   return element
 }
 
-export async function openFlow(client: MfaClient, mode: MfaFlowMode) {
-  const result = settle(openClientFlow(client, mode))
-  const dialog = await waitForFlowDialog(mode)
+export async function startFlow(client: MfaClient, flowType: MfaFlowType) {
+  const result = settle(runClientFlow(client, flowType))
+  const dialog = await waitForFlowDialog(flowType)
 
   return { dialog, result }
 }
 
-export async function openEnrollmentFlow(client: MfaClient) {
-  const flow = await openFlow(client, 'enrollment')
+export async function startEnrollmentFlow(client: MfaClient) {
+  const flow = await startFlow(client, 'enrollment')
   const qrcode = await rs.waitFor(() => {
     const element = flow.dialog.shadowRoot?.querySelector('mfa-qrcode')
     if (!element) {
@@ -45,8 +47,8 @@ export async function openEnrollmentFlow(client: MfaClient) {
   return flow
 }
 
-export async function openVerifyFlow(client: MfaClient) {
-  const flow = await openFlow(client, 'verify')
+export async function startVerifyFlow(client: MfaClient) {
+  const flow = await startFlow(client, 'verify')
   await rs.waitFor(() => {
     const input = flow.dialog.shadowRoot?.querySelector('mfa-input')
     if (!input) {

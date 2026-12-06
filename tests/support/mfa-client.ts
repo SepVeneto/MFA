@@ -1,25 +1,11 @@
-import type { ActivationResult, EnrollmentInfo, MFAAdapter } from '../../packages/core'
+import type { MFAAdapter, MfaFlowResult } from '../../packages/core'
 import { createMFA } from '../../packages/sdk'
 
-export type MfaFlowMode = 'enrollment' | 'verify'
-
-export interface MfaFlowResult {
-  status: 'success' | 'cancelled' | 'error'
-}
+export type MfaFlowType = 'enrollment' | 'verify'
 
 export interface MfaClient {
-  open: (options: { mode: MfaFlowMode }) => Promise<MfaFlowResult>
-  createController: (options: { mode: MfaFlowMode }) => {
-    dispose: () => void
-  }
-}
-
-export interface ControllerLike {
-  initialize?: () => Promise<EnrollmentInfo>
-  activate?: (code: string) => Promise<ActivationResult>
-  verifyTOTP?: (code: string) => Promise<unknown>
-  verifyRecoveryCode?: (code: string) => Promise<unknown>
-  dispose?: () => void
+  enroll: () => Promise<MfaFlowResult>
+  verify: () => Promise<MfaFlowResult>
 }
 
 type CreateMFAOptions = Parameters<typeof createMFA>[0]
@@ -36,25 +22,16 @@ export function createTestClient(
   return createMFA(input) as unknown as MfaClient
 }
 
-export function openClientFlow(
+export function runClientFlow(
   client: MfaClient,
-  mode: MfaFlowMode,
+  flowType: MfaFlowType,
 ): Promise<unknown> {
-  const open = (client as Partial<MfaClient>).open
-  if (typeof open === 'function') {
-    return open.call(client, { mode })
+  const flow = flowType === 'enrollment' ? client.enroll : client.verify
+  if (typeof flow !== 'function') {
+    throw new TypeError(`Missing ${flowType} flow entry`)
   }
 
-  const legacy = client as unknown as {
-    enroll?: () => Promise<unknown>
-    verify?: () => Promise<unknown>
-  }
-  const legacyFlow = mode === 'enrollment' ? legacy.enroll : legacy.verify
-  if (typeof legacyFlow !== 'function') {
-    throw new TypeError(`Missing ${mode} flow entry`)
-  }
-
-  return legacyFlow.call(client)
+  return flow.call(client)
 }
 
 export function settle<T>(promise: Promise<T>) {

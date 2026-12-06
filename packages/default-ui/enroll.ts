@@ -1,4 +1,9 @@
-import type { EnrollController, EnrollmentInfo } from '../core'
+import type {
+  EnrollController,
+  EnrollmentInfo,
+  MfaError,
+  MfaFlowResult,
+} from '../core'
 import { css, html, LitElement } from 'lit'
 import { customElement, state } from 'lit/decorators.js'
 import '../components/primitives/qrcode'
@@ -239,22 +244,54 @@ export class MfaEnroll extends LitElement {
   }
   `
 
-  private promiseEnroll
-  private resolveEnroll
-  private rejectEnroll
+  private promiseEnroll: Promise<MfaFlowResult>
+  private resolveEnroll: (result: MfaFlowResult) => void
+  private settled = false
 
   constructor() {
     super()
 
-    const { promise, reject, resolve } = Promise.withResolvers<void>()
+    const { promise, resolve } = Promise.withResolvers<MfaFlowResult>()
 
     this.promiseEnroll = promise
     this.resolveEnroll = resolve
-    this.rejectEnroll = reject
+  }
+
+  connectedCallback() {
+    super.connectedCallback()
+    window.addEventListener('keydown', this.handleKeydown)
+  }
+
+  disconnectedCallback() {
+    window.removeEventListener('keydown', this.handleKeydown)
+    super.disconnectedCallback()
+    this.cancel()
+  }
+
+  private readonly handleKeydown = (event: KeyboardEvent) => {
+    if (event.key === 'Escape') {
+      this.cancel()
+    }
   }
 
   private cancel() {
+    this.settle({ status: 'cancelled' })
+  }
 
+  private settle(result: MfaFlowResult) {
+    if (this.settled) {
+      return
+    }
+
+    this.settled = true
+    this.resolveEnroll(result)
+    this.remove()
+  }
+
+  private handleOverlayClick(event: MouseEvent) {
+    if (event.target === event.currentTarget) {
+      this.cancel()
+    }
   }
 
   @state()
@@ -265,8 +302,20 @@ export class MfaEnroll extends LitElement {
 
   public async open(controller: EnrollController) {
     this.controller = controller
-    const res = await controller.initialize()
-    this.enrollmentInfo = res
+    this.error = ''
+    this.loading = true
+
+    try {
+      this.enrollmentInfo = await controller.initialize()
+    }
+    catch (error) {
+      this.error = (error as MfaError).message
+      this.loading = false
+      await this.updateComplete
+      throw error
+    }
+
+    this.loading = false
     return this.promiseEnroll
   }
 
@@ -288,14 +337,30 @@ export class MfaEnroll extends LitElement {
   }
 
   private async handleActivate() {
+    if (this.loading || !this.enrollmentInfo) {
+      return
+    }
+
     this.loading = true
+    this.error = ''
+
     try {
       const res = await this.controller.activate(this.code)
+      if (this.settled) {
+        return
+      }
       this.recoveryCodes = res.recoveryCodes
-      this.step = ''
+      this.step = 'recovery'
+    }
+    catch (error) {
+      if (!this.settled) {
+        this.error = (error as MfaError).message
+      }
     }
     finally {
-      this.loading = false
+      if (!this.settled) {
+        this.loading = false
+      }
     }
   }
 
@@ -329,27 +394,31 @@ export class MfaEnroll extends LitElement {
             的应用扫描二维码。
           </p>
 
-          <div class="qr-container">
-            <mfa-qrcode
-              value=${this.enrollmentInfo?.otpauthUri}
-            ></mfa-qrcode>
-          </div>
+          ${this.enrollmentInfo
+            ? html`
+              <div class="qr-container">
+                <mfa-qrcode
+                  value=${this.enrollmentInfo.otpauthUri}
+                ></mfa-qrcode>
+              </div>
 
-          <details class="secret-details">
-            <summary>无法扫描？手动输入设置密钥</summary>
+              <details class="secret-details">
+                <summary>无法扫描？手动输入设置密钥</summary>
 
-            <div class="secret-box">
-              <code>${this.enrollmentInfo?.secret}</code>
+                <div class="secret-box">
+                  <code>${this.enrollmentInfo.secret}</code>
 
-              <button
-                type="button"
-                class="text-button"
-                @click=${this.copySecret}
-              >
-                复制密钥
-              </button>
-            </div>
-          </details>
+                  <button
+                    type="button"
+                    class="text-button"
+                    @click=${this.copySecret}
+                  >
+                    复制密钥
+                  </button>
+                </div>
+              </details>
+            `
+            : ''}
         </section>
 
         <div class="divider"></div>
@@ -377,7 +446,6 @@ export class MfaEnroll extends LitElement {
             <button
               type="button"
               class="button secondary"
-              ?disabled=${this.loading}
               @click=${() => this.cancel()}
             >
               取消
@@ -385,7 +453,9 @@ export class MfaEnroll extends LitElement {
 
             <button
               class="button primary"
-              ?disabled=${this.loading || this.code.length !== 6}
+              ?disabled=${this.loading
+              || !this.enrollmentInfo
+              || this.code.length !== 6}
               @click=${this.handleActivate}
             >
               ${this.loading ? '验证中...' : '验证并绑定'}
@@ -411,7 +481,7 @@ export class MfaEnroll extends LitElement {
   }
 
   private finish() {
-    this.resolveEnroll()
+    this.settle({ status: 'success' })
   }
 
   private renderRecovery() {
@@ -480,11 +550,11 @@ export class MfaEnroll extends LitElement {
   }
 
   @state()
-  private accessor step: 'setup' | '' = 'setup'
+  private accessor step: 'setup' | 'recovery' = 'setup'
 
   render() {
     return html`
-      <div class="totp-overlay">
+      <div class="totp-overlay" @click=${this.handleOverlayClick}>
         <div
           class="totp-dialog"
           role="dialog"

@@ -59,7 +59,7 @@ test('TC-009 verifies recovery code only through the matching Adapter method', a
   expect(adapter.verifyTOTP).not.toHaveBeenCalled()
 })
 
-test('TC-010 preserves Adapter errors through Controllers', async () => {
+test('TC-010 maps Adapter errors to a unified MfaError', async () => {
   const error = Object.assign(new Error('invalid code'), {
     code: 'INVALID_CODE',
   })
@@ -70,7 +70,61 @@ test('TC-010 preserves Adapter errors through Controllers', async () => {
   })
   const controller = new VerifyController(adapter)
 
-  await expect(controller.verifyTOTP('000000')).rejects.toBe(error)
+  const result = await controller.verifyTOTP('000000').catch(error => error)
+
+  expect(result).toMatchObject({
+    name: 'MfaError',
+    code: 'INVALID_CODE',
+    message: 'invalid code',
+  })
+  expect(result).not.toBe(error)
+  expect(result.cause).toBe(error)
+})
+
+test('TC-010 clears a failed verification without swallowing the error', async () => {
+  const error = Object.assign(new Error('invalid code'), {
+    code: 'INVALID_CODE',
+  })
+  let calls = 0
+  const adapter = createMockMfaAdapter({
+    verifyTOTP: async () => {
+      calls += 1
+      if (calls === 1) {
+        throw error
+      }
+    },
+  })
+  const controller = new VerifyController(adapter)
+
+  await expect(controller.verifyTOTP('000000')).rejects.toMatchObject({
+    code: 'INVALID_CODE',
+    message: 'invalid code',
+  })
+  await expect(controller.verifyTOTP('123456')).resolves.toBeUndefined()
+
+  expect(adapter.verifyTOTP).toHaveBeenCalledTimes(2)
+})
+
+test('TC-010 maps backend error payloads in the Controller', async () => {
+  const adapter = createMockMfaAdapter({
+    verifyTOTP: async () => {
+      throw {
+        code: 422,
+        msg: '请求过于频繁',
+        token: 'must-not-leak',
+      }
+    },
+  })
+  const controller = new VerifyController(adapter)
+
+  const result = await controller.verifyTOTP('123456').catch(error => error)
+
+  expect(result).toMatchObject({
+    name: 'MfaError',
+    code: '422',
+    message: '请求过于频繁',
+  })
+  expect(result).not.toHaveProperty('token')
 })
 
 test('TC-011 maps network failures to NETWORK_ERROR', async () => {

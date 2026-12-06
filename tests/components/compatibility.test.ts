@@ -6,7 +6,7 @@ import { createTestClient } from '../support/mfa-client'
 import { createMockMfaAdapter } from '../support/mock-mfa-adapter'
 import {
   cleanupFlowDom,
-  openVerifyFlow,
+  startVerifyFlow,
 } from '../support/ui'
 
 afterEach(() => {
@@ -66,7 +66,7 @@ test('TC-042 mounts the Dialog outside transformed business containers', async (
   document.body.append(container)
 
   const client = createTestClient(createMockMfaAdapter())
-  const { dialog } = await openVerifyFlow(client)
+  const { dialog } = await startVerifyFlow(client)
 
   expect(dialog.parentElement).toBe(document.body)
   expect(container.contains(dialog)).toBe(false)
