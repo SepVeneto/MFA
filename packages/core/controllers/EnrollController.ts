@@ -1,4 +1,4 @@
-import type { MFAAdapter } from '../sdk'
+import type { MFAAdapter } from '../types'
 
 export class EnrollController {
   private adapter: MFAAdapter

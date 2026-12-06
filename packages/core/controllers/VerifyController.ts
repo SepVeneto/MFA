@@ -1,4 +1,4 @@
-import type { MFAAdapter } from '../sdk'
+import type { MFAAdapter } from '../types'
 
 export class VerifyController {
   private readonly adapter: MFAAdapter

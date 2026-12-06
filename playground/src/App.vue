@@ -236,7 +236,7 @@
 
 <script setup lang="ts">
 import { nextTick, ref } from 'vue'
-import { enroll, verify } from '../../packages/components/flow'
+import { enroll, verify } from '../../packages/default-ui'
 import { createMFA } from '../../packages/sdk'
 import { confirm2fa, init2fa, verify2fa, verifyRecoveryCode } from './apis'
 

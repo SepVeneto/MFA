@@ -1,4 +1,4 @@
-import type { EnrollController, VerifyController } from '../../controller'
+import type { EnrollController, VerifyController } from '../core'
 import type { MfaEnroll } from './enroll'
 import type { MfaVerify } from './verify'
 import './verify'

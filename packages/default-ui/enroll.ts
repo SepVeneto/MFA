@@ -1,9 +1,8 @@
-import type { EnrollController } from '../../controller'
-import type { EnrollmentInfo } from '../../sdk'
+import type { EnrollController, EnrollmentInfo } from '../core'
 import { css, html, LitElement } from 'lit'
 import { customElement, state } from 'lit/decorators.js'
-import '../primitives/qrcode'
-import '../primitives/input'
+import '../components/primitives/qrcode'
+import '../components/primitives/input'
 
 @customElement('mfa-enroll')
 export class MfaEnroll extends LitElement {

@@ -8,5 +8,6 @@ pnpm playground:build
 pnpm playground:preview
 ```
 
-页面通过 `@rsbuild/plugin-vue` 编译 Vue SFC，并直接加载
-`packages/components/primitives/input.ts` 注册的 `<mfa-input>`。
+页面通过 `@rsbuild/plugin-vue` 编译 Vue SFC。基础 Web Components 从
+`packages/components` 加载，默认绑定与验证弹窗从 `packages/default-ui`
+按需导入。

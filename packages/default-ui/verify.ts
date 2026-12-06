@@ -1,4 +1,4 @@
-import type { VerifyController } from '../../controller'
+import type { VerifyController } from '../core'
 import { css, html, LitElement } from 'lit'
 import { customElement, state } from 'lit/decorators.js'
 
