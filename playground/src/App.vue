@@ -236,7 +236,9 @@
 
 <script setup lang="ts">
 import { nextTick, ref } from 'vue'
-import { requestAuth } from '../../packages/components/flow'
+import { enroll, verify } from '../../packages/components/flow'
+import { createMFA } from '../../packages/sdk'
+import { confirm2fa, init2fa, verify2fa, verifyRecoveryCode } from './apis'
 
 type Step = 'credentials' | 'totp' | 'success'
 
@@ -248,6 +250,33 @@ const errorMessage = ref('')
 const isLoading = ref(false)
 const showPassword = ref(false)
 const mfaInput = ref<HTMLElement | null>(null)
+
+const mfa = createMFA({
+  adapter: {
+    getEnrollmentInfo: async () => {
+      const res = await init2fa()
+      // 请求接口
+      return {
+        secret: res.data.secret,
+        otpauthUri: res.data.qr_code_url,
+      }
+    },
+    activate: async (code) => {
+      const res = await confirm2fa(code)
+      return Promise.resolve({
+        recoveryCodes: res.data.recoveryCodes,
+      })
+    },
+    verifyRecoveryCode: async (code) => {
+      const res = await verifyRecoveryCode(code)
+      return res.data
+    },
+    verifyTOTP: async (code) => {
+      const res = await verify2fa(code)
+      return res.data
+    },
+  },
+})
 
 function request2fa() {
 }
@@ -274,7 +303,9 @@ async function handleLogin() {
   // isLoading.value = false
   // step.value = 'totp'
 
-  await requestAuth()
+  await mfa.enroll()
+  // await enroll()
+  // await verify()
   console.log('??')
 }
 

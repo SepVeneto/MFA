@@ -40,6 +40,7 @@ export class MfaInput extends LitElement {
     .input-shell {
       position: relative;
       display: flex;
+      justify-content: center;
       gap: 8px;
       height: 50px;
       max-width: 360px;
@@ -76,15 +77,21 @@ export class MfaInput extends LitElement {
   @property()
   accessor value = ''
 
-  @state()
-  accessor activeIndex = 0
+  @property({ type: Boolean, attribute: 'auto-focus' })
+  accessor autoFocus = false
 
   @state()
-  accessor inputFocused = false
+  private accessor activeIndex = 0
+
+  @state()
+  private accessor inputFocused = false
 
   private lastCompletedValue = ''
 
   firstUpdated() {
+    if (!this.autoFocus) {
+      return
+    }
     this.inputElement.focus()
   }
 
@@ -120,6 +127,8 @@ export class MfaInput extends LitElement {
   }
 
   private handleInput(event: Event) {
+    event.stopPropagation()
+
     const input = event.currentTarget as HTMLInputElement
     const value = input.value.slice(0, CODE_LENGTH)
     if (input.value !== value) {
@@ -134,18 +143,17 @@ export class MfaInput extends LitElement {
 
     if (value.length === CODE_LENGTH && value !== this.lastCompletedValue) {
       this.lastCompletedValue = value
-      // 必要的，如果是由bitwarden等扩展自动填充的需要手动补一次input事件，否则宿主绑定的值不会更新
-      this.dispatchEvent(new CustomEvent<MfaInputEventDetail>('input', {
-        detail: { value },
-        bubbles: true,
-        composed: true,
-      }))
       this.dispatchEvent(new CustomEvent<MfaInputEventDetail>('complete', {
         detail: { value },
         bubbles: true,
         composed: true,
       }))
     }
+    this.dispatchEvent(new CustomEvent<MfaInputEventDetail>('input', {
+      detail: { value },
+      bubbles: true,
+      composed: true,
+    }))
   }
 
   private handleFocus(event: FocusEvent) {
