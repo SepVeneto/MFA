@@ -1,11 +1,11 @@
 # MFA Rstest tests
 
-These tests describe the behavior currently exposed by `packages`:
+Tests are organized by the `TC-001` through `TC-050` cases in
+`docs/测试用例编写.md`.
 
-- Controllers delegate enrollment and verification calls to `MFAAdapter`.
-- `<mfa-input>` provides the fixed six-digit native-input/shadow-cell UI.
-- `<mfa-qrcode>` renders the states implemented by the current component.
-
-`createMockMfaAdapter()` records adapter calls with `rs.fn()` and uses the
-public contract from `packages/core`. Component tests opt into Happy DOM per
-file; controller tests run in the Node environment.
+- `TC-030` through `TC-033` are skipped because Headless mode is not part of
+  this version.
+- Tests may fail where the documented behavior is not implemented yet. Failing
+  cases must not be made green by changing production code.
+- Adapter calls use independent mocks from `createMockMfaAdapter()`.
+- DOM tests use Happy DOM and clean up mounted elements after each case.

@@ -1,0 +1,89 @@
+// @rstest-environment happy-dom
+
+import { afterEach, expect, test } from '@rstest/core'
+import { createTestClient } from '../support/mfa-client'
+import { createMockMfaAdapter } from '../support/mock-mfa-adapter'
+import {
+  cleanupFlowDom,
+  enterVerifyCode,
+  findButton,
+  openVerifyFlow,
+} from '../support/ui'
+
+afterEach(() => {
+  cleanupFlowDom()
+})
+
+test('TC-034 creates and removes a Dialog after successful verification', async () => {
+  const client = createTestClient(createMockMfaAdapter())
+  const { dialog, result } = await openVerifyFlow(client)
+
+  expect(document.body.contains(dialog)).toBe(true)
+  expect(dialog.shadowRoot?.querySelector('.totp-overlay')).toBeTruthy()
+
+  await enterVerifyCode(dialog, '123456')
+  await result
+
+  expect(document.querySelector('mfa-verify')).toBeNull()
+})
+
+test('TC-035 closes the Dialog with Escape', async () => {
+  const client = createTestClient(createMockMfaAdapter())
+  const { dialog } = await openVerifyFlow(client)
+
+  window.dispatchEvent(new KeyboardEvent('keydown', {
+    key: 'Escape',
+    bubbles: true,
+  }))
+  await Promise.resolve()
+
+  expect(document.body.contains(dialog)).toBe(false)
+})
+
+test('TC-036 closes the Dialog from the overlay without treating content clicks as overlay clicks', async () => {
+  const client = createTestClient(createMockMfaAdapter())
+  const { dialog } = await openVerifyFlow(client)
+  const overlay = dialog.shadowRoot?.querySelector('.totp-overlay')
+
+  overlay?.dispatchEvent(new MouseEvent('click', { bubbles: true }))
+  await Promise.resolve()
+
+  expect(document.body.contains(dialog)).toBe(false)
+})
+
+test('TC-037 settles only once when close is triggered repeatedly', async () => {
+  const client = createTestClient(createMockMfaAdapter())
+  const { dialog, result } = await openVerifyFlow(client)
+  const cancel = findButton(dialog, '返回登录')
+
+  cancel?.click()
+  cancel?.click()
+  const outcome = await result
+
+  expect(outcome).toMatchObject({ status: 'cancelled' })
+  expect(document.querySelector('mfa-verify')).toBeNull()
+})
+
+test('TC-038 handles closing while a verification request is pending', async () => {
+  const verification = createDeferred<void>()
+  const client = createTestClient(createMockMfaAdapter({
+    verifyTOTP: () => verification.promise,
+  }))
+  const { dialog, result } = await openVerifyFlow(client)
+
+  await enterVerifyCode(dialog, '123456')
+  findButton(dialog, '返回登录')?.click()
+  verification.resolve()
+
+  const outcome = await result
+  expect(outcome).toMatchObject({ status: 'cancelled' })
+  expect(document.querySelector('mfa-verify')).toBeNull()
+})
+
+function createDeferred<T>() {
+  let resolve!: (value: T | PromiseLike<T>) => void
+  const promise = new Promise<T>((promiseResolve) => {
+    resolve = promiseResolve
+  })
+  return { promise, resolve }
+}

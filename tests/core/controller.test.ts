@@ -9,69 +9,136 @@ import {
   enrollmentFixture,
 } from '../support/mock-mfa-adapter'
 
-test('CORE-ENR-001 initializes enrollment through the adapter', async () => {
+test('TC-006 initializes EnrollmentController from Adapter data', async () => {
   const adapter = createMockMfaAdapter()
   const controller = new EnrollController(adapter)
-
-  expect(adapter.getEnrollmentInfo).not.toHaveBeenCalled()
 
   const result = await controller.initialize()
 
   expect(adapter.getEnrollmentInfo).toHaveBeenCalledTimes(1)
   expect(result).toBe(enrollmentFixture)
+  expect(adapter.activate).not.toHaveBeenCalled()
+  expect(adapter.verifyTOTP).not.toHaveBeenCalled()
+  expect(adapter.verifyRecoveryCode).not.toHaveBeenCalled()
 })
 
-test('CORE-ENR-002 activates enrollment with the submitted code', async () => {
+test('TC-007 activates EnrollmentController through Adapter data', async () => {
   const adapter = createMockMfaAdapter()
   const controller = new EnrollController(adapter)
 
   const result = await controller.activate('123456')
 
-  expect(adapter.activate).toHaveBeenCalledTimes(1)
+  expect(adapter.activate).toHaveBeenCalledOnce()
   expect(adapter.activate).toHaveBeenCalledWith('123456')
   expect(result).toBe(activationFixture)
+  expect(adapter.verifyTOTP).not.toHaveBeenCalled()
+  expect(adapter.verifyRecoveryCode).not.toHaveBeenCalled()
 })
 
-test('CORE-ENR-003 propagates enrollment adapter errors', async () => {
-  const failure = new Error('network unavailable')
-  const adapter = createMockMfaAdapter({
-    getEnrollmentInfo: async () => {
-      throw failure
-    },
-  })
-  const controller = new EnrollController(adapter)
-
-  await expect(controller.initialize()).rejects.toBe(failure)
-})
-
-test('CORE-VER-001 verifies a TOTP code through the adapter', async () => {
+test('TC-008 verifies TOTP only through the matching Adapter method', async () => {
   const adapter = createMockMfaAdapter()
   const controller = new VerifyController(adapter)
 
-  await controller.verifyTOTP('123456')
+  await expect(controller.verifyTOTP('123456')).resolves.toBeUndefined()
 
-  expect(adapter.verifyTOTP).toHaveBeenCalledTimes(1)
+  expect(adapter.verifyTOTP).toHaveBeenCalledOnce()
   expect(adapter.verifyTOTP).toHaveBeenCalledWith('123456')
+  expect(adapter.verifyRecoveryCode).not.toHaveBeenCalled()
 })
 
-test('CORE-VER-002 verifies a recovery code through the adapter', async () => {
+test('TC-009 verifies recovery code only through the matching Adapter method', async () => {
   const adapter = createMockMfaAdapter()
   const controller = new VerifyController(adapter)
 
-  await controller.verifyRecoveryCode('recovery-001')
+  await expect(
+    controller.verifyRecoveryCode('AAAA-BBBB'),
+  ).resolves.toBeUndefined()
 
-  expect(adapter.verifyRecoveryCode).toHaveBeenCalledTimes(1)
-  expect(adapter.verifyRecoveryCode).toHaveBeenCalledWith('recovery-001')
+  expect(adapter.verifyRecoveryCode).toHaveBeenCalledOnce()
+  expect(adapter.verifyRecoveryCode).toHaveBeenCalledWith('AAAA-BBBB')
+  expect(adapter.verifyTOTP).not.toHaveBeenCalled()
 })
 
-test('CORE-VER-003 propagates verification adapter errors', async () => {
-  const failure = new Error('invalid code')
+test('TC-010 preserves Adapter errors through Controllers', async () => {
+  const error = Object.assign(new Error('invalid code'), {
+    code: 'INVALID_CODE',
+  })
   const adapter = createMockMfaAdapter({
     verifyTOTP: async () => {
-      throw failure
+      throw error
     },
   })
   const controller = new VerifyController(adapter)
 
-  await expect(controller.verifyTOTP('000000')).rejects.toBe(failure)
+  await expect(controller.verifyTOTP('000000')).rejects.toBe(error)
 })
+
+test('TC-011 maps network failures to NETWORK_ERROR', async () => {
+  const adapter = createMockMfaAdapter({
+    verifyTOTP: async () => {
+      throw Object.assign(new Error('connection reset'), {
+        code: 'ECONNRESET',
+      })
+    },
+  })
+  const controller = new VerifyController(adapter)
+
+  const result = await controller.verifyTOTP('123456').catch(error => error)
+
+  expect(result).toMatchObject({ code: 'NETWORK_ERROR' })
+  expect(adapter.verifyTOTP).toHaveBeenCalledOnce()
+})
+
+test('TC-012 does not submit duplicate activation or verification requests', async () => {
+  const activation = createDeferred<typeof activationFixture>()
+  const verification = createDeferred<void>()
+  const adapter = createMockMfaAdapter({
+    activate: () => activation.promise,
+    verifyTOTP: () => verification.promise,
+  })
+  const enrollController = new EnrollController(adapter)
+  const verifyController = new VerifyController(adapter)
+
+  const firstActivation = enrollController.activate('123456')
+  const secondActivation = enrollController.activate('123456')
+  const firstVerification = verifyController.verifyTOTP('123456')
+  const secondVerification = verifyController.verifyTOTP('123456')
+
+  expect(adapter.activate).toHaveBeenCalledOnce()
+  expect(adapter.verifyTOTP).toHaveBeenCalledOnce()
+
+  activation.resolve(activationFixture)
+  verification.resolve()
+  await Promise.allSettled([
+    firstActivation,
+    secondActivation,
+    firstVerification,
+    secondVerification,
+  ])
+})
+
+test('TC-013 disposes Controllers and prevents later operations', async () => {
+  const adapter = createMockMfaAdapter()
+  const controller = new EnrollController(adapter) as EnrollController & {
+    dispose?: () => void
+  }
+
+  await controller.initialize()
+  expect(controller.dispose).toBeTypeOf('function')
+
+  controller.dispose?.()
+  const result = await controller.initialize().catch(error => error)
+
+  expect(result).toMatchObject({ code: 'CONTROLLER_DISPOSED' })
+})
+
+function createDeferred<T>() {
+  let resolve!: (value: T | PromiseLike<T>) => void
+  let reject!: (reason?: unknown) => void
+  const promise = new Promise<T>((promiseResolve, promiseReject) => {
+    resolve = promiseResolve
+    reject = promiseReject
+  })
+
+  return { promise, resolve, reject }
+}
