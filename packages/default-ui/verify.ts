@@ -223,6 +223,9 @@ export class MfaVerify extends LitElement {
   @state()
   public accessor showRecovery = true
 
+  @state()
+  private accessor verificationMethod: 'totp' | 'recovery' = 'totp'
+
   private verifyPromise: Promise<MfaFlowResult>
   private verifyResolve: (result: MfaFlowResult) => void
   private settled = false
@@ -271,17 +274,29 @@ export class MfaVerify extends LitElement {
     const value = evt instanceof CustomEvent
       ? evt.detail?.value ?? this.code
       : this.code
-    return this.runVerification(() => this.controller.verifyTOTP(value))
+    return this.runVerification(() =>
+      this.verificationMethod === 'recovery'
+        ? this.controller.verifyRecoveryCode(value)
+        : this.controller.verifyTOTP(value),
+    )
   }
 
   private handleCancel() {
     this.settle({ status: 'cancelled' })
   }
 
-  private handleRecovery(evt: CustomEvent<{ value: string }>) {
-    return this.runVerification(() =>
-      this.controller.verifyRecoveryCode(evt.detail.value),
-    )
+  private switchToRecovery() {
+    this.verificationMethod = 'recovery'
+    this.showRecovery = false
+    this.code = ''
+    this.error = ''
+  }
+
+  private switchToTOTP() {
+    this.verificationMethod = 'totp'
+    this.showRecovery = true
+    this.code = ''
+    this.error = ''
   }
 
   private async runVerification(operation: () => Promise<unknown>) {
@@ -342,14 +357,18 @@ export class MfaVerify extends LitElement {
 
           <section class="content">
             <label class="label" for="totp-code">
-              身份验证器验证码
+              ${this.verificationMethod === 'recovery'
+                ? '恢复码验证'
+                : '身份验证器验证码'}
             </label>
 
             <p class="hint">
-              打开 Google Authenticator 或其他身份验证器应用，
-              输入当前显示的 6 位验证码。
+              ${this.verificationMethod === 'recovery'
+                ? '请输入账户的恢复码完成验证。'
+                : '打开 Google Authenticator 或其他身份验证器应用，输入当前显示的 6 位验证码。'}
             </p>
 
+            // TODO: recovery code
             <mfa-input
               auto-focus
               @input=${this.handleInput}
@@ -391,7 +410,7 @@ export class MfaVerify extends LitElement {
                 <button
                   type="button"
                   ?disabled=${this.loading}
-                  @click=${this.handleRecovery}
+                  @click=${this.switchToRecovery}
                 >
                   使用恢复码 →
                 </button>
@@ -413,10 +432,13 @@ export class MfaVerify extends LitElement {
             <button
               class="cancel"
               type="button"
-              ?disabled=${this.loading}
-              @click=${this.handleCancel}
+              @click=${this.verificationMethod === 'recovery'
+                ? this.switchToTOTP
+                : this.handleCancel}
             >
-              返回登录
+              ${this.verificationMethod === 'recovery'
+                ? '使用验证码登录'
+                : '返回登录'}
             </button>
           </footer>
 

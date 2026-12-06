@@ -36,9 +36,13 @@ test('TC-043 does not persist sensitive values or log them', async () => {
   const enrollment = await startEnrollmentFlow(client)
   await enterEnrollmentCode(enrollment.dialog, '123456')
   findButton(enrollment.dialog, '验证并绑定')?.click()
-  await rs.waitFor(() =>
-    enrollment.dialog.shadowRoot?.textContent?.includes('绑定成功') ?? false,
-  )
+  await rs.waitFor(() => {
+    const text = enrollment.dialog.shadowRoot?.textContent ?? ''
+    if (!text.includes('绑定成功')) {
+      throw new Error('Activation result is not rendered')
+    }
+    return text
+  })
   findButton(enrollment.dialog, '我已安全保存')?.click()
   await enrollment.result
 
@@ -89,10 +93,22 @@ test('TC-046 renders server errors as text without executing HTML', async () => 
     },
   }))
   const { dialog, result } = await startFlow(client, 'enrollment')
-  await result
 
+  await rs.waitFor(() => {
+    const text = dialog.shadowRoot?.textContent ?? ''
+    if (!text.includes('<img src=x onerror=alert(1)>')) {
+      throw new Error('Server error is not rendered')
+    }
+    return text
+  })
   expect(dialog.shadowRoot?.textContent).toContain('<img src=x onerror=alert(1)>')
+  expect(
+    dialog.shadowRoot?.querySelector('.qr-container [role="alert"]')
+      ?.textContent?.trim(),
+  ).toBe('<img src=x onerror=alert(1)>')
   expect(dialog.shadowRoot?.querySelector('img')).toBeNull()
+  findButton(dialog, '取消')?.click()
+  await result
 })
 
 test('TC-047 disables duplicate enrollment confirmation submissions', async () => {
@@ -111,9 +127,13 @@ test('TC-047 disables duplicate enrollment confirmation submissions', async () =
   expect(adapter.activate).toHaveBeenCalledOnce()
 
   activation.resolve(activationFixture)
-  await rs.waitFor(() =>
-    dialog.shadowRoot?.textContent?.includes('绑定成功') ?? false,
-  )
+  await rs.waitFor(() => {
+    const text = dialog.shadowRoot?.textContent ?? ''
+    if (!text.includes('绑定成功')) {
+      throw new Error('Activation result is not rendered')
+    }
+    return text
+  })
   findButton(dialog, '我已安全保存')?.click()
   await settle(result)
 })

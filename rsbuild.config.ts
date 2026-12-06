@@ -3,6 +3,10 @@ import { defineConfig } from '@rsbuild/core'
 export default defineConfig({
   source: {
     entry: {
+      'mfa': {
+        import: './packages/sdk/index.ts',
+        html: false,
+      },
       'mfa-input': {
         import: './packages/components/primitives/input.ts',
         html: false,

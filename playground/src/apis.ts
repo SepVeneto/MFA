@@ -1,5 +1,7 @@
 export function init2fa() {
   console.log('初始化')
+
+  // throw new Error('custom')
   return Promise.resolve({
     code: 0,
     msg: '',

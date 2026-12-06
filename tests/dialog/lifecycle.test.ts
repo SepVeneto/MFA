@@ -27,7 +27,7 @@ test('TC-034 creates and removes a Dialog after successful verification', async 
   expect(document.querySelector('mfa-verify')).toBeNull()
 })
 
-test('TC-035 closes the Dialog with Escape', async () => {
+test('TC-035 keeps the Dialog open on Escape', async () => {
   const client = createTestClient(createMockMfaAdapter())
   const { dialog } = await startVerifyFlow(client)
 
@@ -37,10 +37,10 @@ test('TC-035 closes the Dialog with Escape', async () => {
   }))
   await Promise.resolve()
 
-  expect(document.body.contains(dialog)).toBe(false)
+  expect(document.body.contains(dialog)).toBe(true)
 })
 
-test('TC-036 closes the Dialog from the overlay without treating content clicks as overlay clicks', async () => {
+test('TC-036 keeps the Dialog open on overlay clicks', async () => {
   const client = createTestClient(createMockMfaAdapter())
   const { dialog } = await startVerifyFlow(client)
   const overlay = dialog.shadowRoot?.querySelector('.totp-overlay')
@@ -48,7 +48,7 @@ test('TC-036 closes the Dialog from the overlay without treating content clicks 
   overlay?.dispatchEvent(new MouseEvent('click', { bubbles: true }))
   await Promise.resolve()
 
-  expect(document.body.contains(dialog)).toBe(false)
+  expect(document.body.contains(dialog)).toBe(true)
 })
 
 test('TC-037 settles only once when close is triggered repeatedly', async () => {
@@ -60,7 +60,10 @@ test('TC-037 settles only once when close is triggered repeatedly', async () => 
   cancel?.click()
   const outcome = await result
 
-  expect(outcome).toMatchObject({ status: 'cancelled' })
+  expect(outcome).toMatchObject({
+    status: 'fulfilled',
+    value: { status: 'cancelled' },
+  })
   expect(document.querySelector('mfa-verify')).toBeNull()
 })
 
@@ -76,7 +79,10 @@ test('TC-038 handles closing while a verification request is pending', async () 
   verification.resolve()
 
   const outcome = await result
-  expect(outcome).toMatchObject({ status: 'cancelled' })
+  expect(outcome).toMatchObject({
+    status: 'fulfilled',
+    value: { status: 'cancelled' },
+  })
   expect(document.querySelector('mfa-verify')).toBeNull()
 })
 

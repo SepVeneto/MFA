@@ -130,7 +130,9 @@ export class MfaInput extends LitElement {
     event.stopPropagation()
 
     const input = event.currentTarget as HTMLInputElement
-    const value = input.value.slice(0, CODE_LENGTH)
+    const value = /[<>]/.test(input.value)
+      ? ''
+      : input.value.replace(/\D/g, '').slice(0, CODE_LENGTH)
     if (input.value !== value) {
       input.value = value
     }

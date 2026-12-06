@@ -68,12 +68,29 @@ test('TC-016 handles enrollment initialization failure in the Dialog', async () 
   })
   const client = createTestClient(adapter)
   const { dialog, result } = await startFlow(client, 'enrollment')
-  const outcome = await result
 
-  expect(outcome.status).toBe('rejected')
+  await rs.waitFor(() => {
+    const text = dialog.shadowRoot?.textContent ?? ''
+    if (!text.includes('enrollment request failed')) {
+      throw new Error('Enrollment error is not rendered')
+    }
+    return text
+  })
+
+  expect(document.body.contains(dialog)).toBe(true)
   expect(dialog.shadowRoot?.textContent).toContain('enrollment request failed')
+  expect(
+    dialog.shadowRoot?.querySelector('.qr-container [role="alert"]')
+      ?.textContent?.trim(),
+  ).toBe('enrollment request failed')
   expect(dialog.shadowRoot?.querySelector('mfa-qrcode')).toBeNull()
   expect(findButton(dialog, '验证并绑定')?.hasAttribute('disabled')).toBe(true)
+
+  findButton(dialog, '取消')?.click()
+  await expect(result).resolves.toMatchObject({
+    status: 'fulfilled',
+    value: { status: 'cancelled' },
+  })
 })
 
 test('TC-017 validates enrollment code length, characters and paste', async () => {
@@ -150,6 +167,16 @@ test('TC-019 keeps enrollment usable after activation failure', async () => {
   const client = createTestClient(adapter)
   const { dialog } = await startEnrollmentFlow(client)
 
+  await enterEnrollmentCode(dialog, '123456')
+  findButton(dialog, '验证并绑定')?.click()
+  await rs.waitFor(() => {
+    const error = dialog.shadowRoot?.querySelector('[role="alert"]')
+    if (error?.textContent?.trim() !== 'invalid code') {
+      throw new Error('Activation error is not rendered')
+    }
+    return error
+  })
+
   expect(dialog.shadowRoot?.querySelector('[role="alert"]')).toBeTruthy()
   expect(dialog.shadowRoot?.querySelector('mfa-qrcode')).toBeTruthy()
   expect(findButton(dialog, '验证并绑定')).toBeTruthy()
@@ -161,15 +188,43 @@ test('TC-020 displays, copies and saves recovery codes without persistence', asy
     configurable: true,
     value: { writeText },
   })
+  const createObjectURL = rs.fn(() => 'blob:recovery-codes')
+  const revokeObjectURL = rs.fn()
+  Object.defineProperty(URL, 'createObjectURL', {
+    configurable: true,
+    value: createObjectURL,
+  })
+  Object.defineProperty(URL, 'revokeObjectURL', {
+    configurable: true,
+    value: revokeObjectURL,
+  })
+  const anchorClick = rs.spyOn(
+    HTMLAnchorElement.prototype,
+    'click',
+  ).mockImplementation(() => {})
   const storage = rs.spyOn(Storage.prototype, 'setItem')
   const client = createTestClient(createMockMfaAdapter())
   const { dialog, result } = await startEnrollmentFlow(client)
 
+  findButton(dialog, '复制密钥')?.click()
+  await rs.waitFor(() => {
+    if (writeText.mock.calls.length !== 1) {
+      throw new Error('Secret was not copied')
+    }
+    return true
+  })
+  expect(writeText).toHaveBeenCalledWith(enrollmentFixture.secret)
+  writeText.mockClear()
+
   await enterEnrollmentCode(dialog, '123456')
   findButton(dialog, '验证并绑定')?.click()
-  await rs.waitFor(() =>
-    dialog.shadowRoot?.textContent?.includes('绑定成功') ?? false,
-  )
+  await rs.waitFor(() => {
+    const text = dialog.shadowRoot?.textContent ?? ''
+    if (!text.includes('绑定成功')) {
+      throw new Error('Activation result is not rendered')
+    }
+    return text
+  })
 
   for (const code of activationFixture.recoveryCodes) {
     expect(dialog.shadowRoot?.textContent).toContain(code)
@@ -179,6 +234,59 @@ test('TC-020 displays, copies and saves recovery codes without persistence', asy
   expect(writeText).toHaveBeenCalledOnce()
   expect(storage).not.toHaveBeenCalled()
 
+  findButton(dialog, '下载恢复码')?.click()
+  expect(createObjectURL).toHaveBeenCalledOnce()
+  const blob = createObjectURL.mock.calls[0][0] as Blob
+  expect(await blob.text()).toBe(
+    activationFixture.recoveryCodes.join('\n'),
+  )
+  expect(anchorClick).toHaveBeenCalledOnce()
+  expect(revokeObjectURL).toHaveBeenCalledWith('blob:recovery-codes')
+
+  findButton(dialog, '我已安全保存')?.click()
+  await result
+})
+
+test('TC-020 surfaces clipboard failures', async () => {
+  const writeText = rs.fn(async () => {
+    throw new Error('clipboard denied')
+  })
+  Object.defineProperty(navigator, 'clipboard', {
+    configurable: true,
+    value: { writeText },
+  })
+  const client = createTestClient(createMockMfaAdapter())
+  const { dialog, result } = await startEnrollmentFlow(client)
+
+  findButton(dialog, '复制密钥')?.click()
+  await rs.waitFor(() => {
+    const error = dialog.shadowRoot?.querySelector('[role="alert"]')
+    if (error?.textContent?.trim() !== 'clipboard denied') {
+      throw new Error('Secret copy error is not rendered')
+    }
+    return error
+  })
+
+  await enterEnrollmentCode(dialog, '123456')
+  findButton(dialog, '验证并绑定')?.click()
+  await rs.waitFor(() => {
+    const text = dialog.shadowRoot?.textContent ?? ''
+    if (!text.includes('绑定成功')) {
+      throw new Error('Activation result is not rendered')
+    }
+    return text
+  })
+
+  findButton(dialog, '复制恢复码')?.click()
+  await rs.waitFor(() => {
+    const error = dialog.shadowRoot?.querySelector('[role="alert"]')
+    if (error?.textContent?.trim() !== 'clipboard denied') {
+      throw new Error('Recovery copy error is not rendered')
+    }
+    return error
+  })
+
+  expect(writeText).toHaveBeenCalledTimes(2)
   findButton(dialog, '我已安全保存')?.click()
   await result
 })
@@ -189,16 +297,23 @@ test('TC-021 completes only after the recovery-code save confirmation', async ()
 
   await enterEnrollmentCode(dialog, '123456')
   findButton(dialog, '验证并绑定')?.click()
-  await rs.waitFor(() =>
-    dialog.shadowRoot?.textContent?.includes('绑定成功') ?? false,
-  )
+  await rs.waitFor(() => {
+    const text = dialog.shadowRoot?.textContent ?? ''
+    if (!text.includes('绑定成功')) {
+      throw new Error('Activation result is not rendered')
+    }
+    return text
+  })
 
   const finish = findButton(dialog, '我已安全保存')
   expect(finish).toBeTruthy()
   expect(finish?.hasAttribute('disabled')).toBe(false)
   finish?.click()
 
-  await expect(result).resolves.toMatchObject({ status: 'success' })
+  await expect(result).resolves.toMatchObject({
+    status: 'fulfilled',
+    value: { status: 'success' },
+  })
 })
 
 test('TC-022 closes enrollment without activating or unbinding', async () => {

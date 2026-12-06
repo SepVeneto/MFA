@@ -259,19 +259,11 @@ export class MfaEnroll extends LitElement {
 
   connectedCallback() {
     super.connectedCallback()
-    window.addEventListener('keydown', this.handleKeydown)
   }
 
   disconnectedCallback() {
-    window.removeEventListener('keydown', this.handleKeydown)
     super.disconnectedCallback()
     this.cancel()
-  }
-
-  private readonly handleKeydown = (event: KeyboardEvent) => {
-    if (event.key === 'Escape') {
-      this.cancel()
-    }
   }
 
   private cancel() {
@@ -288,21 +280,19 @@ export class MfaEnroll extends LitElement {
     this.remove()
   }
 
-  private handleOverlayClick(event: MouseEvent) {
-    if (event.target === event.currentTarget) {
-      this.cancel()
-    }
-  }
-
   @state()
   private accessor controller!: EnrollController
 
   @state()
   private accessor enrollmentInfo: EnrollmentInfo | null = null
 
+  @state()
+  private accessor secretCopied = false
+
   public async open(controller: EnrollController) {
     this.controller = controller
     this.error = ''
+    this.secretCopied = false
     this.loading = true
 
     try {
@@ -312,7 +302,7 @@ export class MfaEnroll extends LitElement {
       this.error = (error as MfaError).message
       this.loading = false
       await this.updateComplete
-      throw error
+      return this.promiseEnroll
     }
 
     this.loading = false
@@ -320,7 +310,26 @@ export class MfaEnroll extends LitElement {
   }
 
   private async copySecret() {
-    // await this.copyText(this.options.secret);
+    const clipboard = navigator.clipboard
+    if (!clipboard?.writeText || !this.enrollmentInfo?.secret) {
+      this.showCopyError()
+      return
+    }
+
+    this.error = ''
+    try {
+      await clipboard.writeText(this.enrollmentInfo.secret)
+      this.secretCopied = true
+    }
+    catch (error) {
+      this.showCopyError(error)
+    }
+  }
+
+  private showCopyError(error?: unknown) {
+    this.error = error instanceof Error && error.message
+      ? error.message
+      : '复制失败，请手动复制'
   }
 
   @state()
@@ -413,12 +422,20 @@ export class MfaEnroll extends LitElement {
                     class="text-button"
                     @click=${this.copySecret}
                   >
-                    复制密钥
+                    ${this.secretCopied ? '已复制' : '复制密钥'}
                   </button>
                 </div>
               </details>
             `
-            : ''}
+            : this.error
+              ? html`
+                <div class="qr-container">
+                  <p class="error" role="alert">
+                    ${this.error}
+                  </p>
+                </div>
+              `
+              : ''}
         </section>
 
         <div class="divider"></div>
@@ -434,11 +451,13 @@ export class MfaEnroll extends LitElement {
             class="code-input"
             @input=${this.handleCodeInput}
           ></mfa-input>
-          ${this.error
+          ${this.error && this.enrollmentInfo
             ? html`<p class="error" role="alert">
                 ${this.error}
               </p>`
-            : html`<p class="hint">
+            : this.error
+              ? ''
+              : html`<p class="hint">
                 验证码每 30 秒更新一次
               </p>`}
           
@@ -472,12 +491,43 @@ export class MfaEnroll extends LitElement {
   @state()
   private accessor copied = false
 
-  private copyRecoveryCodes() {
+  private async copyRecoveryCodes() {
+    const text = this.recoveryCodes.join('\n')
+    const clipboard = navigator.clipboard
+    if (!clipboard?.writeText) {
+      this.showCopyError()
+      return
+    }
 
+    this.error = ''
+    try {
+      await clipboard.writeText(text)
+      this.copied = true
+    }
+    catch (error) {
+      this.showCopyError(error)
+    }
   }
 
   private downloadRecoveryCodes() {
+    if (!this.recoveryCodes.length) {
+      return
+    }
 
+    const content = this.recoveryCodes.join('\n')
+    const blob = new Blob([content], {
+      type: 'text/plain;charset=utf-8',
+    })
+    const url = URL.createObjectURL(blob)
+    const anchor = document.createElement('a')
+
+    anchor.href = url
+    anchor.download = 'mfa-recovery-codes.txt'
+    anchor.style.display = 'none'
+    document.body.appendChild(anchor)
+    anchor.click()
+    anchor.remove()
+    URL.revokeObjectURL(url)
   }
 
   private finish() {
@@ -526,6 +576,12 @@ export class MfaEnroll extends LitElement {
               下载恢复码
             </button>
           </div>
+
+          ${this.error
+            ? html`<p class="error" role="alert">
+                ${this.error}
+              </p>`
+            : ''}
         </section>
 
         <div class="notices">
@@ -554,7 +610,7 @@ export class MfaEnroll extends LitElement {
 
   render() {
     return html`
-      <div class="totp-overlay" @click=${this.handleOverlayClick}>
+      <div class="totp-overlay">
         <div
           class="totp-dialog"
           role="dialog"

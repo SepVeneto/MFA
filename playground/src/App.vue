@@ -243,8 +243,8 @@
 </template>
 
 <script setup lang="ts">
-import { nextTick, ref } from 'vue'
 import type { MfaError } from '../../packages/core'
+import { nextTick, ref } from 'vue'
 import { enroll, verify } from '../../packages/default-ui'
 import { createMFA } from '../../packages/sdk'
 import { confirm2fa, init2fa, verify2fa, verifyRecoveryCode } from './apis'
@@ -321,18 +321,10 @@ async function handleLogin() {
 
   sdkError.value = ''
 
-  try {
-    const result = await mfa.verify()
-    if (result.status === 'success') {
-      step.value = 'success'
-    }
-  }
-  catch (error) {
-    sdkError.value = (error as MfaError).message
-  }
+  const result = await mfa.verify()
   // await enroll()
   // await verify()
-  console.log('??')
+  console.log('??', result)
 }
 
 function handleCodeComplete(event: Event) {

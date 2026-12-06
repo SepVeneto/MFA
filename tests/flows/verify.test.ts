@@ -44,7 +44,10 @@ test('TC-024 reports TOTP verification success without login side effects', asyn
 
   expect(adapter.verifyTOTP).toHaveBeenCalledOnce()
   expect(adapter.verifyTOTP).toHaveBeenCalledWith('123456')
-  expect(outcome).toMatchObject({ status: 'success' })
+  expect(outcome).toMatchObject({
+    status: 'fulfilled',
+    value: { status: 'success' },
+  })
   expect(storage).not.toHaveBeenCalled()
 })
 
@@ -101,14 +104,20 @@ test('TC-026 switches to recovery-code input without verifying early', async () 
   const { dialog } = await startVerifyFlow(client)
   const recovery = findButton(dialog, '使用恢复码')
 
-  recovery?.dispatchEvent(new CustomEvent('click', {
-    detail: { value: 'AAAA-BBBB' },
-  }))
-  await Promise.resolve()
+  recovery?.click()
+  await dialog.updateComplete
 
   expect(adapter.verifyTOTP).not.toHaveBeenCalled()
   expect(adapter.verifyRecoveryCode).not.toHaveBeenCalled()
   expect(dialog.shadowRoot?.textContent).toContain('恢复码验证')
+
+  const useTOTP = findButton(dialog, '使用验证码登录')
+  expect(useTOTP).toBeTruthy()
+  useTOTP?.click()
+  await dialog.updateComplete
+
+  expect(dialog.shadowRoot?.textContent).toContain('身份验证器验证码')
+  expect(adapter.verifyRecoveryCode).not.toHaveBeenCalled()
 })
 
 test('TC-027 verifies a recovery code without calling TOTP', async () => {
@@ -117,20 +126,47 @@ test('TC-027 verifies a recovery code without calling TOTP', async () => {
   const { dialog, result } = await startVerifyFlow(client)
   const recovery = findButton(dialog, '使用恢复码')
 
-  recovery?.dispatchEvent(new CustomEvent('click', {
+  recovery?.click()
+  await dialog.updateComplete
+  const input = getFlowInput(dialog)
+  input.dispatchEvent(new CustomEvent('complete', {
     detail: { value: 'AAAA-BBBB' },
+    bubbles: true,
+    composed: true,
   }))
   const outcome = await result
 
   expect(adapter.verifyRecoveryCode).toHaveBeenCalledOnce()
   expect(adapter.verifyRecoveryCode).toHaveBeenCalledWith('AAAA-BBBB')
   expect(adapter.verifyTOTP).not.toHaveBeenCalled()
-  expect(outcome).toMatchObject({ status: 'success' })
+  expect(outcome).toMatchObject({
+    status: 'fulfilled',
+    value: { status: 'success' },
+  })
 })
 
 test('TC-028 displays a recoverable recovery-code error', async () => {
-  const client = createTestClient(createMockMfaAdapter())
+  const client = createTestClient(createMockMfaAdapter({
+    verifyRecoveryCode: async () => {
+      throw new MfaError('INVALID_CODE', '恢复码无效')
+    },
+  }))
   const { dialog } = await startVerifyFlow(client)
+
+  findButton(dialog, '使用恢复码')?.click()
+  await dialog.updateComplete
+  getFlowInput(dialog).dispatchEvent(new CustomEvent('complete', {
+    detail: { value: 'AAAA-BBBB' },
+    bubbles: true,
+    composed: true,
+  }))
+  await rs.waitFor(() => {
+    const error = dialog.shadowRoot?.querySelector('[role="alert"]')
+    if (error?.textContent?.trim() !== '恢复码无效') {
+      throw new Error('Recovery error is not rendered')
+    }
+    return error
+  })
 
   expect(dialog.shadowRoot?.querySelector('[role="alert"]')).toBeTruthy()
   expect(dialog.shadowRoot?.querySelector('mfa-input')).toBeTruthy()
@@ -145,7 +181,10 @@ test('TC-029 returns success while leaving login state to the host', async () =>
   await enterVerifyCode(dialog, '123456')
   const outcome = await result
 
-  expect(outcome).toEqual({ status: 'success' })
+  expect(outcome).toEqual({
+    status: 'fulfilled',
+    value: { status: 'success' },
+  })
   expect(adapter.verifyTOTP).toHaveBeenCalledOnce()
   expect(location.href).toBe(originalUrl)
   expect(document.cookie).toBe('')
