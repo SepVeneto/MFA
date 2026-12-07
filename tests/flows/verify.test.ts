@@ -129,15 +129,16 @@ test('TC-027 verifies a recovery code without calling TOTP', async () => {
   recovery?.click()
   await dialog.updateComplete
   const input = getFlowInput(dialog)
-  input.dispatchEvent(new CustomEvent('complete', {
-    detail: { value: 'AAAA-BBBB' },
+  const nativeInput = input.shadowRoot?.querySelector('input') as HTMLInputElement
+  nativeInput.value = 'abcde-fghij'
+  nativeInput.dispatchEvent(new Event('input', {
     bubbles: true,
     composed: true,
   }))
   const outcome = await result
 
   expect(adapter.verifyRecoveryCode).toHaveBeenCalledOnce()
-  expect(adapter.verifyRecoveryCode).toHaveBeenCalledWith('AAAA-BBBB')
+  expect(adapter.verifyRecoveryCode).toHaveBeenCalledWith('ABCDEFGHIJ')
   expect(adapter.verifyTOTP).not.toHaveBeenCalled()
   expect(outcome).toMatchObject({
     status: 'fulfilled',
@@ -155,8 +156,10 @@ test('TC-028 displays a recoverable recovery-code error', async () => {
 
   findButton(dialog, '使用恢复码')?.click()
   await dialog.updateComplete
-  getFlowInput(dialog).dispatchEvent(new CustomEvent('complete', {
-    detail: { value: 'AAAA-BBBB' },
+  const input = getFlowInput(dialog)
+  const nativeInput = input.shadowRoot?.querySelector('input') as HTMLInputElement
+  nativeInput.value = 'abcde-fghij'
+  nativeInput.dispatchEvent(new Event('input', {
     bubbles: true,
     composed: true,
   }))
@@ -169,7 +172,7 @@ test('TC-028 displays a recoverable recovery-code error', async () => {
   })
 
   expect(dialog.shadowRoot?.querySelector('[role="alert"]')).toBeTruthy()
-  expect(dialog.shadowRoot?.querySelector('mfa-input')).toBeTruthy()
+  expect(dialog.shadowRoot?.querySelector('mfa-recovery-code')).toBeTruthy()
 })
 
 test('TC-029 returns success while leaving login state to the host', async () => {

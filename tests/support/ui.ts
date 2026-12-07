@@ -62,7 +62,7 @@ export async function startVerifyFlow(client: MfaClient) {
 
 export function getFlowInput(dialog: FlowDialog) {
   const input = dialog.shadowRoot?.querySelector(
-    'mfa-input',
+    'mfa-input, mfa-recovery-code',
   ) as LitElement | null
   if (!input) {
     throw new Error('MFA input is not rendered')

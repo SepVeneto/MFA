@@ -10,12 +10,13 @@ import './enroll'
 
 export async function verify(
   controller: VerifyController,
+  recoveryCodeFormatter?: string,
 ): Promise<MfaFlowResult> {
   const dialog = document.createElement('mfa-verify') as MfaVerify
   document.body.appendChild(dialog)
 
   try {
-    return await dialog.open(controller)
+    return await dialog.open(controller, recoveryCodeFormatter)
   }
   finally {
     dialog.remove()

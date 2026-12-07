@@ -20,9 +20,8 @@ export type {
 
 export interface MfaOptions {
   adapter: MFAAdapter
-  locale?: string
   onError?: (error: MfaError) => void
-  theme?: Record<string, string>
+  recoveryCodeFormatter?: string
 }
 
 export function createMFA(options: MfaOptions) {
@@ -30,7 +29,7 @@ export function createMFA(options: MfaOptions) {
     throw new TypeError('MFA adapter is required')
   }
 
-  const { adapter, onError } = options
+  const { adapter, onError, recoveryCodeFormatter } = options
   let activeEnrollment: Promise<MfaFlowResult> | null = null
   let activeVerification: Promise<MfaFlowResult> | null = null
 
@@ -39,7 +38,10 @@ export function createMFA(options: MfaOptions) {
       return activeVerification
     }
 
-    const flow = verify(new VerifyController(adapter, onError)).finally(() => {
+    const flow = verify(
+      new VerifyController(adapter, onError),
+      recoveryCodeFormatter,
+    ).finally(() => {
       if (activeVerification === flow) {
         activeVerification = null
       }

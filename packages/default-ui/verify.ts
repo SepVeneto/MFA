@@ -1,6 +1,12 @@
 import type { MfaError, MfaFlowResult, VerifyController } from '../core'
 import { css, html, LitElement } from 'lit'
 import { customElement, state } from 'lit/decorators.js'
+import {
+  DEFAULT_RECOVERY_CODE_FORMATTER,
+  getFormatterValueLength,
+} from '../components/primitives/recovery-code'
+import { renderRecoveryHeader, renderTotpHeader } from './components/header'
+import '../components/primitives/input'
 
 @customElement('mfa-verify')
 export class MfaVerify extends LitElement {
@@ -28,7 +34,9 @@ export class MfaVerify extends LitElement {
     }
 
     .totp-dialog {
-      width: min(400px, calc(100vw - 40px));
+      --dialog-width: 500px;
+
+      width: min(var(--dialog-width), calc(100vw - 40px));
       box-sizing: border-box;
       padding: 28px;
       border: 1px solid #e4e4e7;
@@ -38,6 +46,7 @@ export class MfaVerify extends LitElement {
       box-shadow: 0 24px 80px rgb(0 0 0 / 16%);
       overflow: visible;
       animation: dialog-in 160ms ease-out;
+      transition: width 160ms ease-out;
     }
 
     @keyframes dialog-in {
@@ -116,6 +125,7 @@ export class MfaVerify extends LitElement {
     .recovery {
       display: flex;
       align-items: flex-start;
+      flex-direction: column;
       gap: 10px;
       padding: 13px;
       margin-top: 18px;
@@ -226,6 +236,9 @@ export class MfaVerify extends LitElement {
   @state()
   private accessor verificationMethod: 'totp' | 'recovery' = 'totp'
 
+  @state()
+  private accessor recoveryCodeFormatter = DEFAULT_RECOVERY_CODE_FORMATTER
+
   private verifyPromise: Promise<MfaFlowResult>
   private verifyResolve: (result: MfaFlowResult) => void
   private settled = false
@@ -259,8 +272,11 @@ export class MfaVerify extends LitElement {
   @state()
   private accessor controller!: VerifyController
 
-  public async open(controller: VerifyController) {
+  public async open(controller: VerifyController, recoveryCodeFormatter?: string) {
     this.controller = controller
+    if (recoveryCodeFormatter !== undefined) {
+      this.recoveryCodeFormatter = recoveryCodeFormatter
+    }
     return this.verifyPromise
   }
 
@@ -337,19 +353,7 @@ export class MfaVerify extends LitElement {
           aria-modal="true"
           aria-labelledy="totp-title"
         >
-          <div class="header">
-            <div class="icon" aria-hidden="true">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"
-                stroke-linejoin="round">
-                <path d="M12 22s8-4 8-11V5l-8-3-8 3v6c0 7 8 11 8 11z" />
-                <path d="m9 12 2 2 4-4" />
-              </svg>
-            </div>
-            <div>
-              <h2 id="title">验证你的身份</h2>
-              <p class="subtitle">安全验证 · 双重身份认证</p>
-            </div>
-          </div>
+          ${this.verificationMethod === 'totp' ? renderTotpHeader() : renderRecoveryHeader()}
 
           <p id="description" class="hint">
             为了保护你的账户安全，请完成双重身份验证。
@@ -364,16 +368,31 @@ export class MfaVerify extends LitElement {
 
             <p class="hint">
               ${this.verificationMethod === 'recovery'
-                ? '请输入账户的恢复码完成验证。'
+                ? '请输入一条未使用的恢复码完成验证。'
                 : '打开 Google Authenticator 或其他身份验证器应用，输入当前显示的 6 位验证码。'}
             </p>
 
-            // TODO: recovery code
+            <div>
+            ${this.showRecovery
+              ? html`
             <mfa-input
               auto-focus
+              style="display: flex; justify-content: center;"
               @input=${this.handleInput}
               @complete=${this.handleVerify}
             ></mfa-input>
+              `
+              : html`
+              <mfa-recovery-code
+                auto-focus
+                .formatter=${this.recoveryCodeFormatter}
+                style="display: flex; justify-content: center;"
+                @input=${this.handleInput}
+                @complete=${this.handleVerify}
+              ></mfa-recovery-code>
+              `}
+            </div>
+
 
             ${this.error
               ? html`
@@ -392,6 +411,7 @@ export class MfaVerify extends LitElement {
           ${this.showRecovery
             ? html`
             <div class="recovery">
+              <div style="display: flex; align-items: center; gap: 8px;">
               <div class="recovery-icon">
                 <svg width="18" height="18" viewBox="0 0 24 24"
                   fill="none" stroke="currentColor" stroke-width="1.8">
@@ -399,11 +419,12 @@ export class MfaVerify extends LitElement {
                   <path d="M7 9h10M7 13h6"/>
                 </svg>
               </div>
+              <div class="recovery-title">
+                找不到验证码？
+              </div>
+              </div>
 
               <div>
-                <div class="recovery-title">
-                  找不到验证码？
-                </div>
                 <div class="recovery-description">
                   如果无法访问身份验证器，可以使用账户的恢复码完成验证。
                 </div>
@@ -417,13 +438,24 @@ export class MfaVerify extends LitElement {
               </div>
             </div>
           `
-            : ''}
+            : html`
+            <div class="recovery">
+                <div class="recovery-title">
+                  注意
+                </div>
+              <div class="recovery-description">
+              每个恢复码只能使用一次，使用后立即失效。</div>
+            </div>
+            `}
 
           <footer>
             <button
               class="submit"
               type="button"
-              ?disabled=${this.loading || this.code.length !== 6}
+              ?disabled=${this.loading
+              || this.code.length !== (this.verificationMethod === 'recovery'
+                ? getFormatterValueLength(this.recoveryCodeFormatter)
+                : 6)}
               @click=${this.handleVerify}
             >
               ${this.loading ? '正在验证…' : '验证并继续'}
