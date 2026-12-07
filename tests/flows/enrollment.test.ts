@@ -329,6 +329,27 @@ test('TC-022 closes enrollment without activating or unbinding', async () => {
   expect(settle(result)).toBeDefined()
 })
 
+test('TC-040 tolerates a transient Dialog detach during opening', async () => {
+  const client = createTestClient(createMockMfaAdapter())
+  const { dialog, result } = await startEnrollmentFlow(client)
+
+  dialog.remove()
+  document.body.append(dialog)
+  await Promise.resolve()
+
+  expect(document.body.contains(dialog)).toBe(true)
+  expect(await Promise.race([
+    result,
+    Promise.resolve('pending'),
+  ])).toBe('pending')
+
+  findButton(dialog, '取消')?.click()
+  await expect(result).resolves.toMatchObject({
+    status: 'fulfilled',
+    value: { status: 'cancelled' },
+  })
+})
+
 async function mountQrcode(size: number) {
   const element = new MfaQrcode()
   element.value = enrollmentFixture.otpauthUri

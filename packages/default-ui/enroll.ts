@@ -247,6 +247,7 @@ export class MfaEnroll extends LitElement {
   private promiseEnroll: Promise<MfaFlowResult>
   private resolveEnroll: (result: MfaFlowResult) => void
   private settled = false
+  private opened = false
 
   constructor() {
     super()
@@ -263,7 +264,19 @@ export class MfaEnroll extends LitElement {
 
   disconnectedCallback() {
     super.disconnectedCallback()
-    this.cancel()
+
+    // A dialog can be briefly detached while its host updates the DOM. Do
+    // not turn that transient detach into a cancellation before the flow has
+    // even been opened.
+    if (!this.opened) {
+      return
+    }
+
+    queueMicrotask(() => {
+      if (!this.isConnected) {
+        this.cancel()
+      }
+    })
   }
 
   private cancel() {
@@ -290,6 +303,7 @@ export class MfaEnroll extends LitElement {
   private accessor secretCopied = false
 
   public async open(controller: EnrollController) {
+    this.opened = true
     this.controller = controller
     this.error = ''
     this.secretCopied = false

@@ -86,6 +86,27 @@ test('TC-038 handles closing while a verification request is pending', async () 
   expect(document.querySelector('mfa-verify')).toBeNull()
 })
 
+test('TC-039 tolerates a transient Dialog detach during opening', async () => {
+  const client = createTestClient(createMockMfaAdapter())
+  const { dialog, result } = await startVerifyFlow(client)
+
+  dialog.remove()
+  document.body.append(dialog)
+  await Promise.resolve()
+
+  expect(document.body.contains(dialog)).toBe(true)
+  expect(await Promise.race([
+    result,
+    Promise.resolve('pending'),
+  ])).toBe('pending')
+
+  findButton(dialog, '返回登录')?.click()
+  await expect(result).resolves.toMatchObject({
+    status: 'fulfilled',
+    value: { status: 'cancelled' },
+  })
+})
+
 function createDeferred<T>() {
   let resolve!: (value: T | PromiseLike<T>) => void
   const promise = new Promise<T>((promiseResolve) => {

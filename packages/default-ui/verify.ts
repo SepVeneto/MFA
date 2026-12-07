@@ -242,6 +242,7 @@ export class MfaVerify extends LitElement {
   private verifyPromise: Promise<MfaFlowResult>
   private verifyResolve: (result: MfaFlowResult) => void
   private settled = false
+  private opened = false
 
   constructor() {
     super()
@@ -256,7 +257,19 @@ export class MfaVerify extends LitElement {
 
   disconnectedCallback() {
     super.disconnectedCallback()
-    this.handleCancel()
+
+    // A dialog can be briefly detached while its host updates the DOM. Do
+    // not turn that transient detach into a cancellation before the flow has
+    // even been opened.
+    if (!this.opened) {
+      return
+    }
+
+    queueMicrotask(() => {
+      if (!this.isConnected) {
+        this.handleCancel()
+      }
+    })
   }
 
   private settle(result: MfaFlowResult) {
@@ -273,6 +286,7 @@ export class MfaVerify extends LitElement {
   private accessor controller!: VerifyController
 
   public async open(controller: VerifyController, recoveryCodeFormatter?: string) {
+    this.opened = true
     this.controller = controller
     if (recoveryCodeFormatter !== undefined) {
       this.recoveryCodeFormatter = recoveryCodeFormatter
