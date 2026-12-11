@@ -302,9 +302,13 @@ export class MfaEnroll extends LitElement {
   @state()
   private accessor secretCopied = false
 
-  public async open(controller: EnrollController) {
+  public async open(
+    controller: EnrollController,
+    enableRecoveryCodes = false,
+  ) {
     this.opened = true
     this.controller = controller
+    this.recoveryEnabled = enableRecoveryCodes
     this.error = ''
     this.secretCopied = false
     this.loading = true
@@ -372,7 +376,14 @@ export class MfaEnroll extends LitElement {
       if (this.settled) {
         return
       }
-      this.recoveryCodes = res.recoveryCodes
+
+      // 未启用恢复码时，激活成功即完成绑定流程。
+      if (!this.recoveryEnabled) {
+        this.settle({ status: 'success' })
+        return
+      }
+
+      this.recoveryCodes = res?.recoveryCodes ?? []
       this.step = 'recovery'
     }
     catch (error) {
@@ -412,7 +423,7 @@ export class MfaEnroll extends LitElement {
         <section>
           <h3>① 扫描二维码</h3>
           <p>
-            使用 Google Authenticator、
+            使用 腾讯身份验证器、Google Authenticator、
             Microsoft Authenticator 或其他兼容 TOTP
             的应用扫描二维码。
           </p>
@@ -501,6 +512,9 @@ export class MfaEnroll extends LitElement {
 
   @state()
   private accessor recoveryCodes: string[] = []
+
+  @state()
+  private accessor recoveryEnabled = false
 
   @state()
   private accessor copied = false

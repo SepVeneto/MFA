@@ -30,7 +30,9 @@ test('TC-043 does not persist sensitive values or log them', async () => {
     rs.spyOn(console, 'info'),
     rs.spyOn(console, 'debug'),
   ]
-  const client = createTestClient(createMockMfaAdapter())
+  const client = createTestClient(createMockMfaAdapter(), {
+    recoveryCodes: { enable: true },
+  })
   const originalUrl = location.href
 
   const enrollment = await startEnrollmentFlow(client)
@@ -116,7 +118,9 @@ test('TC-047 disables duplicate enrollment confirmation submissions', async () =
   const adapter = createMockMfaAdapter({
     activate: () => activation.promise,
   })
-  const client = createTestClient(adapter)
+  const client = createTestClient(adapter, {
+    recoveryCodes: { enable: true },
+  })
   const { dialog, result } = await startEnrollmentFlow(client)
 
   await enterEnrollmentCode(dialog, '123456')

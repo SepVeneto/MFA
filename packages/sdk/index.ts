@@ -18,10 +18,21 @@ export type {
   MfaFlowResult,
 } from '../core'
 
+export interface RecoveryCodesOptions {
+  /** 是否启用恢复码能力 */
+  enable: boolean
+  /** 恢复码输入格式，如 `xxxxx-xxxxx`；缺省时使用内置默认格式 */
+  formatter?: string
+}
+
 export interface MfaOptions {
   adapter: MFAAdapter
   onError?: (error: MfaError) => void
-  recoveryCodeFormatter?: string
+  /**
+   * 恢复码配置，缺省或 `enable: false` 时关闭恢复码能力。
+   * 关闭后：验证弹窗不提供恢复码入口，绑定流程在激活成功后直接完成。
+   */
+  recoveryCodes?: RecoveryCodesOptions
 }
 
 export function createMFA(options: MfaOptions) {
@@ -29,7 +40,9 @@ export function createMFA(options: MfaOptions) {
     throw new TypeError('MFA adapter is required')
   }
 
-  const { adapter, onError, recoveryCodeFormatter } = options
+  const { adapter, onError, recoveryCodes } = options
+  const enableRecoveryCodes = recoveryCodes?.enable === true
+  const recoveryCodeFormatter = recoveryCodes?.formatter
   let activeEnrollment: Promise<MfaFlowResult> | null = null
   let activeVerification: Promise<MfaFlowResult> | null = null
 
@@ -41,6 +54,7 @@ export function createMFA(options: MfaOptions) {
     const flow = verify(
       new VerifyController(adapter, onError),
       recoveryCodeFormatter,
+      enableRecoveryCodes,
     ).finally(() => {
       if (activeVerification === flow) {
         activeVerification = null
@@ -55,7 +69,10 @@ export function createMFA(options: MfaOptions) {
       return activeEnrollment
     }
 
-    const flow = enroll(new EnrollController(adapter, onError)).finally(() => {
+    const flow = enroll(
+      new EnrollController(adapter, onError),
+      enableRecoveryCodes,
+    ).finally(() => {
       if (activeEnrollment === flow) {
         activeEnrollment = null
       }

@@ -21,7 +21,9 @@ afterEach(() => {
 
 test('TC-023 displays the TOTP verification interface', async () => {
   const adapter = createMockMfaAdapter()
-  const client = createTestClient(adapter)
+  const client = createTestClient(adapter, {
+    recoveryCodes: { enable: true },
+  })
   const { dialog } = await startVerifyFlow(client)
   const text = dialog.shadowRoot?.textContent ?? ''
 
@@ -31,6 +33,44 @@ test('TC-023 displays the TOTP verification interface', async () => {
   expect(text).not.toContain('绑定成功')
   expect(adapter.getEnrollmentInfo).not.toHaveBeenCalled()
   expect(adapter.activate).not.toHaveBeenCalled()
+})
+
+test('TC-023 hides the recovery-code entry by default', async () => {
+  const adapter = createMockMfaAdapter()
+  const client = createTestClient(adapter)
+  const { dialog } = await startVerifyFlow(client)
+  const text = dialog.shadowRoot?.textContent ?? ''
+
+  expect(dialog.shadowRoot?.querySelector('mfa-input')).toBeTruthy()
+  expect(text).not.toContain('使用恢复码')
+  expect(findButton(dialog, '使用恢复码')).toBeUndefined()
+  expect(dialog.shadowRoot?.querySelector('mfa-recovery-code')).toBeNull()
+})
+
+test('TC-023 keeps the recovery-code entry hidden when enable is false', async () => {
+  const client = createTestClient(createMockMfaAdapter(), {
+    recoveryCodes: { enable: false, formatter: 'xxxx-xxxx' },
+  })
+  const { dialog } = await startVerifyFlow(client)
+
+  expect(findButton(dialog, '使用恢复码')).toBeUndefined()
+  expect(dialog.shadowRoot?.querySelector('mfa-recovery-code')).toBeNull()
+})
+
+test('TC-023 applies the configured recovery-code formatter', async () => {
+  const client = createTestClient(createMockMfaAdapter(), {
+    recoveryCodes: { enable: true, formatter: 'xxxx-xxxx' },
+  })
+  const { dialog } = await startVerifyFlow(client)
+
+  findButton(dialog, '使用恢复码')?.click()
+  await dialog.updateComplete
+
+  const input = dialog.shadowRoot?.querySelector(
+    'mfa-recovery-code',
+  ) as HTMLElement & { formatter: string }
+
+  expect(input.formatter).toBe('xxxx-xxxx')
 })
 
 test('TC-024 reports TOTP verification success without login side effects', async () => {
@@ -100,7 +140,9 @@ test('TC-025 displays a recoverable TOTP verification error', async () => {
 
 test('TC-026 switches to recovery-code input without verifying early', async () => {
   const adapter = createMockMfaAdapter()
-  const client = createTestClient(adapter)
+  const client = createTestClient(adapter, {
+    recoveryCodes: { enable: true },
+  })
   const { dialog } = await startVerifyFlow(client)
   const recovery = findButton(dialog, '使用恢复码')
 
@@ -122,7 +164,9 @@ test('TC-026 switches to recovery-code input without verifying early', async () 
 
 test('TC-027 verifies a recovery code without calling TOTP', async () => {
   const adapter = createMockMfaAdapter()
-  const client = createTestClient(adapter)
+  const client = createTestClient(adapter, {
+    recoveryCodes: { enable: true },
+  })
   const { dialog, result } = await startVerifyFlow(client)
   const recovery = findButton(dialog, '使用恢复码')
 
@@ -151,7 +195,7 @@ test('TC-028 displays a recoverable recovery-code error', async () => {
     verifyRecoveryCode: async () => {
       throw new MfaError('INVALID_CODE', '恢复码无效')
     },
-  }))
+  }), { recoveryCodes: { enable: true } })
   const { dialog } = await startVerifyFlow(client)
 
   findButton(dialog, '使用恢复码')?.click()

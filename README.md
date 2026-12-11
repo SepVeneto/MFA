@@ -105,7 +105,7 @@ Adapter 契约：
 | `getEnrollmentInfo()` | 获取 TOTP 绑定信息 | `EnrollmentInfo` |
 | `activate(code)` | 校验动态码并完成绑定 | `ActivationResult` |
 | `verifyTOTP(code)` | 验证 TOTP 动态码 | `Promise<unknown>` |
-| `verifyRecoveryCode(code)` | 验证恢复码 | `Promise<unknown>` |
+| `verifyRecoveryCode(code)` | 验证恢复码（可选，仅启用恢复码时需要） | `Promise<unknown>` |
 
 ```typescript
 interface EnrollmentInfo {
@@ -114,7 +114,7 @@ interface EnrollmentInfo {
 }
 
 interface ActivationResult {
-  recoveryCodes: string[]
+  recoveryCodes?: string[]
 }
 ```
 
@@ -134,6 +134,35 @@ const mfa = createMFA({
 
 `createMFA()` 不会主动请求后端，也不会自动创建 Dialog。
 
+#### 恢复码配置
+
+恢复码能力**默认关闭**，通过 `recoveryCodes` 配置：
+
+```typescript
+interface RecoveryCodesOptions {
+  enable: boolean
+  formatter?: string // 恢复码输入格式，缺省使用内置默认格式 xxxxx-xxxxx
+}
+```
+
+关闭时（未传 `recoveryCodes` 或 `enable: false`）：
+
+- 验证弹窗不展示“使用恢复码”入口，只保留 TOTP 验证。
+- 绑定流程在激活成功后直接完成，不展示恢复码页面。
+- Adapter 无需实现 `verifyRecoveryCode()`，`activate()` 也无需返回 `recoveryCodes`。
+
+启用示例：
+
+```typescript
+const mfa = createMFA({
+  adapter,
+  recoveryCodes: {
+    enable: true,
+    formatter: 'xxxxx-xxxxx',
+  },
+})
+```
+
 ### 3. 绑定 2FA
 
 ```typescript
@@ -148,7 +177,7 @@ if (result.status === 'success') {
 
 1. 获取绑定信息并展示二维码和设置密钥。
 2. 用户输入验证器动态码并激活。
-3. 激活成功后展示全部恢复码。
+3. 激活成功后展示全部恢复码（仅 `recoveryCodes.enable: true` 时；默认激活成功即完成绑定）。
 4. 支持复制、下载恢复码。
 5. 用户点击“我已安全保存”后流程完成。
 
@@ -167,7 +196,7 @@ if (result.status === 'success') {
 验证流程包含：
 
 - 默认使用 TOTP 验证码。
-- 可通过“使用恢复码”切换为恢复码验证。
+- 仅在启用恢复码时，可通过“使用恢复码”切换为恢复码验证。
 - Recovery Code 模式下可通过“使用验证码登录”切回 TOTP。
 - 验证失败时 Dialog 保持打开并显示错误。
 - TOTP 和 Recovery Code 共用同一个 VerifyController。

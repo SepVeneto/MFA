@@ -237,6 +237,9 @@ export class MfaVerify extends LitElement {
   private accessor verificationMethod: 'totp' | 'recovery' = 'totp'
 
   @state()
+  private accessor recoveryEnabled = false
+
+  @state()
   private accessor recoveryCodeFormatter = DEFAULT_RECOVERY_CODE_FORMATTER
 
   private verifyPromise: Promise<MfaFlowResult>
@@ -285,9 +288,14 @@ export class MfaVerify extends LitElement {
   @state()
   private accessor controller!: VerifyController
 
-  public async open(controller: VerifyController, recoveryCodeFormatter?: string) {
+  public async open(
+    controller: VerifyController,
+    recoveryCodeFormatter?: string,
+    enableRecoveryCodes = false,
+  ) {
     this.opened = true
     this.controller = controller
+    this.recoveryEnabled = enableRecoveryCodes
     if (recoveryCodeFormatter !== undefined) {
       this.recoveryCodeFormatter = recoveryCodeFormatter
     }
@@ -316,6 +324,10 @@ export class MfaVerify extends LitElement {
   }
 
   private switchToRecovery() {
+    if (!this.recoveryEnabled) {
+      return
+    }
+
     this.verificationMethod = 'recovery'
     this.showRecovery = false
     this.code = ''
@@ -383,7 +395,7 @@ export class MfaVerify extends LitElement {
             <p class="hint">
               ${this.verificationMethod === 'recovery'
                 ? '请输入一条未使用的恢复码完成验证。'
-                : '打开 Google Authenticator 或其他身份验证器应用，输入当前显示的 6 位验证码。'}
+                : '打开身份验证器应用，输入当前显示的 6 位验证码。'}
             </p>
 
             <div>
@@ -422,8 +434,10 @@ export class MfaVerify extends LitElement {
               : ''}
           </section>
 
-          ${this.showRecovery
-            ? html`
+          ${!this.recoveryEnabled
+            ? ''
+            : this.showRecovery
+              ? html`
             <div class="recovery">
               <div style="display: flex; align-items: center; gap: 8px;">
               <div class="recovery-icon">
@@ -452,7 +466,7 @@ export class MfaVerify extends LitElement {
               </div>
             </div>
           `
-            : html`
+              : html`
             <div class="recovery">
                 <div class="recovery-title">
                   注意

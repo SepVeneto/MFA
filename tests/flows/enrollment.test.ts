@@ -131,7 +131,9 @@ test('TC-017 validates enrollment code length, characters and paste', async () =
 
 test('TC-018 activates successfully and displays recovery codes', async () => {
   const adapter = createMockMfaAdapter()
-  const client = createTestClient(adapter)
+  const client = createTestClient(adapter, {
+    recoveryCodes: { enable: true },
+  })
   const { dialog, result } = await startEnrollmentFlow(client)
 
   await enterEnrollmentCode(dialog, '123456')
@@ -154,6 +156,25 @@ test('TC-018 activates successfully and displays recovery codes', async () => {
 
   findButton(dialog, '我已安全保存')?.click()
   await result
+})
+
+test('TC-018 completes enrollment right after activation when recovery codes are disabled', async () => {
+  const adapter = createMockMfaAdapter()
+  const client = createTestClient(adapter)
+  const { dialog, result } = await startEnrollmentFlow(client)
+
+  await enterEnrollmentCode(dialog, '123456')
+  findButton(dialog, '验证并绑定')?.click()
+
+  await expect(result).resolves.toMatchObject({
+    status: 'fulfilled',
+    value: { status: 'success' },
+  })
+
+  expect(adapter.activate).toHaveBeenCalledOnce()
+  expect(dialog.shadowRoot?.textContent ?? '').not.toContain('绑定成功')
+  expect(findButton(dialog, '我已安全保存')).toBeUndefined()
+  expect(document.querySelector('mfa-enroll')).toBeNull()
 })
 
 test('TC-019 keeps enrollment usable after activation failure', async () => {
@@ -203,7 +224,9 @@ test('TC-020 displays, copies and saves recovery codes without persistence', asy
     'click',
   ).mockImplementation(() => {})
   const storage = rs.spyOn(Storage.prototype, 'setItem')
-  const client = createTestClient(createMockMfaAdapter())
+  const client = createTestClient(createMockMfaAdapter(), {
+    recoveryCodes: { enable: true },
+  })
   const { dialog, result } = await startEnrollmentFlow(client)
 
   findButton(dialog, '复制密钥')?.click()
@@ -255,7 +278,9 @@ test('TC-020 surfaces clipboard failures', async () => {
     configurable: true,
     value: { writeText },
   })
-  const client = createTestClient(createMockMfaAdapter())
+  const client = createTestClient(createMockMfaAdapter(), {
+    recoveryCodes: { enable: true },
+  })
   const { dialog, result } = await startEnrollmentFlow(client)
 
   findButton(dialog, '复制密钥')?.click()
@@ -292,7 +317,9 @@ test('TC-020 surfaces clipboard failures', async () => {
 })
 
 test('TC-021 completes only after the recovery-code save confirmation', async () => {
-  const client = createTestClient(createMockMfaAdapter())
+  const client = createTestClient(createMockMfaAdapter(), {
+    recoveryCodes: { enable: true },
+  })
   const { dialog, result } = await startEnrollmentFlow(client)
 
   await enterEnrollmentCode(dialog, '123456')

@@ -243,8 +243,8 @@
 </template>
 
 <script setup lang="ts">
-import type { MfaError } from '../../packages/core'
 import { nextTick, ref } from 'vue'
+import { MfaError } from '../../packages/core'
 import { enroll, verify } from '../../packages/default-ui'
 import { createMFA } from '../../packages/sdk'
 import { confirm2fa, init2fa, verify2fa, verifyRecoveryCode } from './apis'
@@ -284,7 +284,7 @@ const mfa = createMFA({
     verifyTOTP: async (code) => {
       const res = await verify2fa(code)
       if (res.code !== 0) {
-        throw res
+        throw new MfaError('', 'test')
       }
       return res.data
     },
@@ -321,7 +321,7 @@ async function handleLogin() {
 
   sdkError.value = ''
 
-  const result = await mfa.verify()
+  const result = await mfa.enroll()
   // await enroll()
   // await verify()
   console.log('??', result)
