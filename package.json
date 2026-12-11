@@ -1,7 +1,7 @@
 {
   "name": "@sepveneto/mfa",
   "type": "module",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "packageManager": "pnpm@10.34.9",
   "description": "TOTP and Recovery Code multi-factor authentication SDK built with Web Components.",
   "author": "SepVeneto",
