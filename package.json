@@ -41,13 +41,15 @@
     "playground:dev": "pnpm --dir playground dev",
     "playground:preview": "pnpm --dir playground preview",
     "test": "rstest run",
-    "test:watch": "rstest --watch"
+    "test:watch": "rstest --watch",
+    "release": "bumpp"
   },
   "devDependencies": {
     "@rsbuild/core": "^2.3.8",
     "@rstest/core": "^0.12.5",
     "@sepveneto/eslint-config": "^0.10.1",
     "@types/qrcode": "^1.5.6",
+    "bumpp": "^12.3.0",
     "eslint": "^10.16.0",
     "happy-dom": "^20.14.6",
     "lit": "^3.3.3",
