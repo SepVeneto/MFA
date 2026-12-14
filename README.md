@@ -326,6 +326,163 @@ const mfa = createMFA({
 - 复制和下载仅由用户主动操作触发。
 - 服务端仍需负责验证码重放防护、限流和恢复码一次性使用校验。
 
+## 最佳实践
+
+本节是多个业务系统接入后的共性总结，覆盖两类场景：基于 SDK 的常规接入，以及从手写弹窗迁移到 SDK。目标是把 MFA 收敛为登录链路里一个行为可预测的中间步骤。
+
+四条核心结论：
+
+1. **用 Composable 收口，不在页面里直接 `createMFA()`。** 登录页只应关心「拿到 token」，不应关心二维码、恢复码或弹窗生命周期。
+2. **必须做 Ticket → Token 桥接。** SDK 只返回 `status`，不返回 token；token 只能由 Adapter 在 `activate` / `verifyTOTP` 成功时回传，因此需要一次显式的桥接。
+3. **`success` / `cancelled` / `detached` 三态必须分别处理。** 只判 `cancelled` 会把宿主摘除误判成失败。
+4. **后端有恢复码能力就必须显式 `enable`。** 否则后端的恢复码校验接口永远不会被调用，弹窗里也不会出现「使用恢复码」入口。
+
+### 1. 推荐结构：`useMfa()` 组合式封装
+
+推荐形态是「一个 `useMfa()` + 一个 Adapter + 暴露 `verify` / `enroll` 两个方法」。下表是分层职责边界：
+
+| 层次 | 职责 | 不应承担 |
+|---|---|---|
+| 登录页 / 业务页面 | 判断 ticket 是否存在、是否需要绑定，写入登录态，跳转 | 处理弹窗、二维码、恢复码 |
+| `useMfa()` | 持有 ticket 上下文、把状态结算为 token、区分三态 | 保存 token 到持久化存储 |
+| Adapter | 一次 HTTP 调用的成功/失败映射、字段名归一化 | 判断业务分支、重试、提示文案 |
+| SDK | 弹窗、输入校验、重复提交保护、错误规范化 | 登录态、Challenge、Token |
+
+### 2. Ticket → Token 桥接
+
+这是接入时最容易出错的一环。时序如下：
+
+1. 登录接口返回一次性凭证（下文称 ticket）与「是否需要绑定」的标记，此时**没有 token**。
+2. 业务侧把 ticket 写入闭包变量，调用 `mfa.enroll()` 或 `mfa.verify()`。
+3. SDK 打开弹窗，用户输入动态码后调用 Adapter。
+4. Adapter 拿到后端响应，**把 `data.token` 交给外部持有的 deferred / 变量**。
+5. SDK 结算为 `success`，`useMfa()` 把第 4 步拿到的 token 返回给登录页。
+
+直接 `await mfa.verify()` 然后读 `result.status === 'success'` 是拿不到 token 的——`MfaFlowResult` 只有 `status` 字段。这是刻意设计：SDK 不接触凭证。
+
+### 3. 推荐实现模板
+
+下面是一份可直接复制的模板，已包含对后文所列常见缺陷的规避：
+
+```typescript
+// composables/useMfa.ts
+import { createMFA } from '@sepveneto/mfa'
+import { bindMfa, getMfaEnrollment, verifyMfa, verifyRecoveryCode } from './api'
+
+/** 流程被中断（既非成功，也非业务失败） */
+export class MfaFlowInterrupted extends Error {
+  constructor(readonly reason: 'cancelled' | 'detached') {
+    super(reason)
+    this.name = 'MfaFlowInterrupted'
+  }
+}
+
+export function useMfa() {
+  let ticket = ''
+  let token: string | undefined
+
+  const mfa = createMFA({
+    adapter: {
+      async getEnrollmentInfo() {
+        const { data } = await getMfaEnrollment(ticket)
+        // 按后端实际字段名映射，命名差异只允许出现在这一层
+        return { secret: data.secret, otpauthUri: data.otpauthUri }
+      },
+      async activate(code) {
+        const { data } = await bindMfa(code, ticket)
+        token = data.token
+        return { recoveryCodes: data.recoveryCodes }
+      },
+      async verifyTOTP(code) {
+        const { data } = await verifyMfa(code, ticket)
+        token = data.token
+      },
+      async verifyRecoveryCode(code) {
+        const { data } = await verifyRecoveryCode(code, ticket)
+        token = data.token
+      },
+    },
+    recoveryCodes: { enable: true },
+    onError(error) {
+      console.error(error)
+    },
+  })
+
+  async function run(flow: 'verify' | 'enroll', nextTicket: string): Promise<string> {
+    ticket = nextTicket
+    token = undefined
+
+    try {
+      const result = await (flow === 'enroll' ? mfa.enroll() : mfa.verify())
+
+      // 成功优先：只要 Adapter 拿到 token，即使期间发生过摘除也按成功处理
+      if (result.status === 'success') {
+        if (!token) {
+          throw new Error('[mfa] flow succeeded without token, check adapter contract')
+        }
+        return token
+      }
+
+      // cancelled 与 detached 都不是失败，但语义不同，必须分开抛
+      throw new MfaFlowInterrupted(result.status)
+    }
+    finally {
+      ticket = ''
+      token = undefined
+    }
+  }
+
+  return {
+    verify: (nextTicket: string) => run('verify', nextTicket),
+    enroll: (nextTicket: string) => run('enroll', nextTicket),
+  }
+}
+```
+
+模板把 `ticket` 与 `token` 放在 `useMfa()` 的函数作用域内，前提是**一个实例只串行处理一次登录**。`createMFA()` 对同一实例上未完成的流程做了去重：重复调用 `verify()` 会返回同一个 Promise，Adapter 读到的是被新 ticket 覆盖后的闭包变量。因此多入口并行场景（多标签页、PC 端扫码与账号密码双通道、宿主与子应用同时触发）需要为每次尝试单独调用 `useMfa()`，或在调用方串行化。
+
+### 4. 四类常见缺陷
+
+以下问题在接入评审中出现频率最高，且都能稳定复现。模板已规避，存量代码建议按下表核对：
+
+| 缺陷 | 表现 | 修正 |
+|---|---|---|
+| Deferred 在组合式函数作用域内只创建一次 | 首次取消后该 Promise 永久 `rejected`，用户再次登录直接失败，必须刷新页面 | 每次流程调用新建 deferred |
+| 未处理 `detached` | 宿主摘除 Dialog 时没有 token，被兜底分支当作异常抛出，监控里出现假故障 | 显式捕获 `detached`，查询服务端状态或允许重新拉起 |
+| 未开启恢复码 | 后端已提供恢复码校验接口，但弹窗无入口，绑定成功也不展示恢复码 | `createMFA({ recoveryCodes: { enable: true } })` |
+| 未判断 ticket 是否为空 | 后端对部分账号直接下发 token 时，用 `undefined` 去请求绑定接口 | 先判 ticket 存在，再决定 `enroll` / `verify` |
+
+> `Promise.withResolvers()` 需要 Chrome 119+ / Node 22+。目标浏览器或构建链不确定时，手写 deferred 更稳妥，也便于在每次流程中新建。
+
+### 5. 登录链路的分支判断
+
+ticket 可能不存在（账号未开启 MFA），「是否需要绑定」决定走 `enroll` 还是 `verify`。字段名按后端实际契约替换，分支逻辑如下：
+
+```typescript
+const { data } = await login(formData)
+
+const token = data.mfaTicket
+  ? data.bindRequired
+    ? await mfa.enroll(data.mfaTicket) // 首次登录，强制绑定
+    : await mfa.verify(data.mfaTicket) // 已绑定，验证动态码
+  : data.token // 未开启 MFA，直接放行
+
+if (token)
+  loginTo(token)
+```
+
+省略 ticket 判空是最常见的写法错误：它把「后端未返回 ticket」和「需要验证」当成同一件事，一旦后端对部分账号（如 IP 白名单、可信设备、未开启 MFA）直接下发 token，就会用 `undefined` 去请求绑定接口。新增接入方一律按上面的判空写法。
+
+### 6. 三态结算的业务映射
+
+| SDK 状态 | 业务语义 | 建议动作 |
+|---|---|---|
+| `success` | 认证或绑定已在服务端生效 | 写入 token，进入下一步 |
+| `cancelled` | 用户主动点击取消/返回/关闭 | 清空表单、刷新图形验证码、停留登录页；不报错、不打监控 |
+| `detached` | 宿主摘除 Dialog，流程中断 | 不打失败监控；重新拉起流程，或先查服务端认证状态 |
+
+`detached` 在默认 UI 下的触发条件是 `document.body` 里的 `<mfa-verify>` / `<mfa-enroll>` 被外部移除。默认 Dialog 由 SDK 挂在 `document.body` 上、也在 `finally` 里自行移除，所以**业务侧不要手动 `remove()` 弹窗节点**——那会被判定为用户无关的摘除。微前端宿主卸载、路由守卫清理 body、全局弹窗管理器接管等场景同样会触发，需要按上表处理。
+
 ## Web Components
 
 基础组件使用 Shadow DOM：
