@@ -6,6 +6,7 @@ import type {
 } from '../core'
 import { css, html, LitElement } from 'lit'
 import { customElement, state } from 'lit/decorators.js'
+import { MfaFlowLifecycle } from './flow'
 import '../components/primitives/qrcode'
 import '../components/primitives/input'
 
@@ -246,7 +247,7 @@ export class MfaEnroll extends LitElement {
 
   private promiseEnroll: Promise<MfaFlowResult>
   private resolveEnroll: (result: MfaFlowResult) => void
-  private settled = false
+  private lifecycle: MfaFlowLifecycle
   private opened = false
 
   constructor() {
@@ -256,6 +257,10 @@ export class MfaEnroll extends LitElement {
 
     this.promiseEnroll = promise
     this.resolveEnroll = resolve
+    this.lifecycle = new MfaFlowLifecycle((result) => {
+      this.resolveEnroll(result)
+      this.remove()
+    })
   }
 
   connectedCallback() {
@@ -274,23 +279,16 @@ export class MfaEnroll extends LitElement {
 
     queueMicrotask(() => {
       if (!this.isConnected) {
-        this.cancel()
+        // Detaching is a host-side event, not a user decision. It settles as
+        // `detached` so the business side never mistakes it for a failed
+        // binding, and it never overrides an in-flight activation.
+        this.lifecycle.requestCancel('detached')
       }
     })
   }
 
   private cancel() {
-    this.settle({ status: 'cancelled' })
-  }
-
-  private settle(result: MfaFlowResult) {
-    if (this.settled) {
-      return
-    }
-
-    this.settled = true
-    this.resolveEnroll(result)
-    this.remove()
+    this.lifecycle.requestCancel('user')
   }
 
   @state()
@@ -314,9 +312,17 @@ export class MfaEnroll extends LitElement {
     this.loading = true
 
     try {
-      this.enrollmentInfo = await controller.initialize()
+      const info = await controller.initialize()
+      if (this.lifecycle.isSettled) {
+        return this.promiseEnroll
+      }
+      this.enrollmentInfo = info
     }
     catch (error) {
+      if (this.lifecycle.isSettled) {
+        return this.promiseEnroll
+      }
+
       this.error = (error as MfaError).message
       this.loading = false
       await this.updateComplete
@@ -364,7 +370,7 @@ export class MfaEnroll extends LitElement {
   }
 
   private async handleActivate() {
-    if (this.loading || !this.enrollmentInfo) {
+    if (this.loading || this.lifecycle.isSettled || !this.enrollmentInfo) {
       return
     }
 
@@ -372,27 +378,41 @@ export class MfaEnroll extends LitElement {
     this.error = ''
 
     try {
-      const res = await this.controller.activate(this.code)
-      if (this.settled) {
-        return
-      }
+      const res = await this.lifecycle.begin(
+        this.controller.activate(this.code),
+      )
 
       // 未启用恢复码时，激活成功即完成绑定流程。
+      // 服务端绑定关系已生效，成功优先于任何挂起的取消。
       if (!this.recoveryEnabled) {
-        this.settle({ status: 'success' })
+        this.lifecycle.succeed()
         return
       }
 
+      // 启用恢复码时仍需交付恢复码。
+      // 绑定已在服务端生效，绝不能回退为 cancelled / detached；
+      // 若 Dialog 已被宿主摘除，恢复码无法再展示，只能直接结算 success。
+      const pending = this.lifecycle.end()
+      if (pending === 'detached' || !this.isConnected) {
+        this.lifecycle.succeed()
+        return
+      }
+
+      // 用户在途时点过取消，但激活已成功且 Dialog 仍可交互：
+      // 取消意图被成功覆盖，继续交付恢复码，避免用户丢失恢复码。
       this.recoveryCodes = res?.recoveryCodes ?? []
       this.step = 'recovery'
     }
     catch (error) {
-      if (!this.settled) {
-        this.error = (error as MfaError).message
+      // 若期间有挂起的取消，Dialog 已不可交互，按取消原因结算。
+      if (this.lifecycle.fail()) {
+        return
       }
+
+      this.error = (error as MfaError).message
     }
     finally {
-      if (!this.settled) {
+      if (!this.lifecycle.isSettled) {
         this.loading = false
       }
     }
@@ -559,7 +579,7 @@ export class MfaEnroll extends LitElement {
   }
 
   private finish() {
-    this.settle({ status: 'success' })
+    this.lifecycle.commit({ status: 'success' })
   }
 
   private renderRecovery() {

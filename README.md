@@ -204,17 +204,51 @@ if (result.status === 'success') {
 ## 返回结果
 
 ```typescript
+type MfaFlowStatus = 'success' | 'cancelled' | 'detached'
+
 interface MfaFlowResult {
-  status: 'success' | 'cancelled'
+  status: MfaFlowStatus
 }
 ```
 
-| 状态 | 含义 |
-|---|---|
-| `success` | Controller 对应操作成功 |
-| `cancelled` | 用户通过 Dialog 内取消/返回按钮结束流程 |
+| 状态 | 含义 | 业务侧应如何处理 |
+|---|---|---|
+| `success` | Controller 对应操作成功 | 认证/绑定已生效，继续后续流程 |
+| `cancelled` | **用户在 Dialog 内主动点击取消/返回/关闭按钮** | 用户明确放弃，按取消处理 |
+| `detached` | 宿主页面把 Dialog 从 DOM 摘除（框架重渲染、路由切换、弹窗管理器清理等）导致流程中断 | **不是用户意图，也不是失败**；应重新拉起流程或查询服务端状态 |
+
+### 结算规则
+
+1. **`cancelled` 仅由用户手动关闭产生。** 宿主摘除 Dialog 一律结算为 `detached`，业务侧不会把框架重渲染误判为认证或绑定失败。
+2. **成功优先。** 只要 Adapter 调用已返回成功，结果即为 `success`，无论期间是否出现过用户取消或宿主摘除。服务端已生效的状态不会被 SDK 覆盖。
+3. **在途请求期间取消会被挂起。** 请求发出后，用户的取消点击或宿主摘除都会推迟到请求结算后再处理：
+   - 请求成功 → `success`（取消意图被成功覆盖）
+   - 请求失败 → 按取消原因结算（`cancelled` 或 `detached`），此时 Dialog 已不可交互，无法再展示错误
+4. **绑定流程中激活成功即视为绑定成功。** 启用恢复码时，若 Dialog 在激活成功后被宿主摘除，恢复码无法再展示，结果仍为 `success`——服务端绑定关系已生效，业务侧不得按失败处理。用户需要重新获取恢复码时，应由业务侧提供重新生成入口。
+5. **同一微任务内的瞬时摘除会被容忍。** 宿主在同一同步任务内摘除并重新挂载 Dialog，不会触发结算。
 
 SDK 不修改登录态、不保存 Token，也不会自动跳转页面。
+
+### 业务侧建议
+
+```typescript
+const result = await mfa.verify()
+
+switch (result.status) {
+  case 'success':
+    // 后端已验证通过
+    break
+  case 'cancelled':
+    // 用户主动放弃，回到登录页
+    break
+  case 'detached':
+    // Dialog 被宿主摘除，流程未完成但并非失败
+    // 建议：重新拉起流程，或查询服务端认证状态后再决定
+    break
+}
+```
+
+> `detached` 是本次修复新增的状态。若业务侧此前用 `result.status !== 'success'` 判断失败，需要显式区分 `cancelled` 与 `detached`，否则会把宿主重渲染误判为认证失败。
 
 ## 错误处理
 
@@ -267,6 +301,8 @@ const mfa = createMFA({
 - 恢复码支持复制和文本文件下载。
 - 下载文件名为 `mfa-recovery-codes.txt`。
 - 使用弹窗内“取消”按钮终止流程。
+- 被宿主从 DOM 摘除时结算为 `detached`，不会报告为 `cancelled`。
+- 激活成功后即使 Dialog 被摘除，结果仍为 `success`。
 
 ### Verify Dialog
 
@@ -276,6 +312,8 @@ const mfa = createMFA({
 - Recovery Code 验证失败后可以继续重试。
 - TOTP 和 Recovery Code 请求都会阻止重复提交。
 - 同一类型的流程重复调用时复用当前未完成的 Promise。
+- 被宿主从 DOM 摘除时结算为 `detached`，不会报告为 `cancelled`。
+- 验证成功后即使 Dialog 被摘除，结果仍为 `success`。
 
 ## 安全边界
 

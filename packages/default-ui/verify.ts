@@ -6,6 +6,7 @@ import {
   getFormatterValueLength,
 } from '../components/primitives/recovery-code'
 import { renderRecoveryHeader, renderTotpHeader } from './components/header'
+import { MfaFlowLifecycle } from './flow'
 import '../components/primitives/input'
 
 @customElement('mfa-verify')
@@ -244,7 +245,7 @@ export class MfaVerify extends LitElement {
 
   private verifyPromise: Promise<MfaFlowResult>
   private verifyResolve: (result: MfaFlowResult) => void
-  private settled = false
+  private lifecycle: MfaFlowLifecycle
   private opened = false
 
   constructor() {
@@ -252,6 +253,10 @@ export class MfaVerify extends LitElement {
     const { promise, resolve } = Promise.withResolvers<MfaFlowResult>()
     this.verifyPromise = promise
     this.verifyResolve = resolve
+    this.lifecycle = new MfaFlowLifecycle((result) => {
+      this.verifyResolve(result)
+      this.remove()
+    })
   }
 
   connectedCallback() {
@@ -270,19 +275,12 @@ export class MfaVerify extends LitElement {
 
     queueMicrotask(() => {
       if (!this.isConnected) {
-        this.handleCancel()
+        // Detaching is a host-side event, not a user decision. It settles as
+        // `detached` so the business side never mistakes it for a failed
+        // authentication, and it never overrides an in-flight verification.
+        this.lifecycle.requestCancel('detached')
       }
     })
-  }
-
-  private settle(result: MfaFlowResult) {
-    if (this.settled) {
-      return
-    }
-
-    this.settled = true
-    this.verifyResolve(result)
-    this.remove()
   }
 
   @state()
@@ -320,7 +318,7 @@ export class MfaVerify extends LitElement {
   }
 
   private handleCancel() {
-    this.settle({ status: 'cancelled' })
+    this.lifecycle.requestCancel('user')
   }
 
   private switchToRecovery() {
@@ -342,7 +340,7 @@ export class MfaVerify extends LitElement {
   }
 
   private async runVerification(operation: () => Promise<unknown>) {
-    if (this.loading || this.settled) {
+    if (this.loading || this.lifecycle.isSettled) {
       return
     }
 
@@ -350,21 +348,23 @@ export class MfaVerify extends LitElement {
     this.error = ''
 
     try {
-      await operation()
-      if (!this.settled) {
-        this.loading = false
-        this.settle({ status: 'success' })
-      }
+      await this.lifecycle.begin(operation())
+      // The server confirmed the verification. Success wins over any
+      // cancellation that arrived while the request was in flight.
+      this.lifecycle.succeed()
     }
     catch (error) {
-      if (!this.settled) {
-        this.loading = false
-        this.error = (error as MfaError).message
-        await this.updateComplete
+      // If a cancellation was deferred, the Dialog is no longer interactive
+      // and cannot render the error; settle with the cancellation reason.
+      if (this.lifecycle.fail()) {
+        return
       }
+
+      this.error = (error as MfaError).message
+      await this.updateComplete
     }
     finally {
-      if (!this.settled) {
+      if (!this.lifecycle.isSettled) {
         this.loading = false
       }
     }

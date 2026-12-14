@@ -16,6 +16,7 @@ export type {
   EnrollmentInfo,
   MFAAdapter,
   MfaFlowResult,
+  MfaFlowStatus,
 } from '../core'
 
 export interface RecoveryCodesOptions {
