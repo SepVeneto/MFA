@@ -98,6 +98,14 @@ export class MfaEnroll extends LitElement {
     padding: 20px;
   }
 
+  .qr-box {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 200px;
+    height: 200px;
+  }
+
   .secret-details {
     font-size: 12px;
     color: #4b5563;
@@ -448,14 +456,25 @@ export class MfaEnroll extends LitElement {
             的应用扫描二维码。
           </p>
 
+          <div class="qr-container">
+            <div class="qr-box">
+              ${this.error && !this.enrollmentInfo
+                ? html`
+                  <p class="error" role="alert">
+                    ${this.error}
+                  </p>
+                `
+                : html`
+                  <mfa-qrcode
+                    .value=${this.enrollmentInfo?.otpauthUri ?? ''}
+                    ?loading=${!this.enrollmentInfo && this.loading}
+                  ></mfa-qrcode>
+                `}
+            </div>
+          </div>
+
           ${this.enrollmentInfo
             ? html`
-              <div class="qr-container">
-                <mfa-qrcode
-                  value=${this.enrollmentInfo.otpauthUri}
-                ></mfa-qrcode>
-              </div>
-
               <details class="secret-details">
                 <summary>无法扫描？手动输入设置密钥</summary>
 
@@ -472,15 +491,7 @@ export class MfaEnroll extends LitElement {
                 </div>
               </details>
             `
-            : this.error
-              ? html`
-                <div class="qr-container">
-                  <p class="error" role="alert">
-                    ${this.error}
-                  </p>
-                </div>
-              `
-              : ''}
+            : ''}
         </section>
 
         <div class="divider"></div>

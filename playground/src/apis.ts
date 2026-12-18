@@ -1,5 +1,6 @@
-export function init2fa() {
+export async function init2fa() {
   console.log('初始化')
+  await new Promise(resolve => setTimeout(resolve, 2000))
 
   // throw new Error('custom')
   return Promise.resolve({
